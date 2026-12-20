@@ -1,0 +1,515 @@
+Option Explicit
+
+' 会社用：空の .xlsm を保存してからこの全文を標準モジュールに貼り、InstallClipboardBox を実行。
+' 追加したUserFormと処理モジュールだけで動作。URL取得、API、外部DLL、追加参照は不要。
+Public Sub InstallClipboardBox()
+    Dim project As Object, page As Object, engine As Object
+    Dim existing As Object, errorText As String, installed As Boolean
+    If ThisWorkbook.Path = "" Or ThisWorkbook.FileFormat <> 52 Then
+        MsgBox "専用の空ブックを .xlsm で保存してから実行してください。", vbInformation
+        Exit Sub
+    End If
+    On Error GoTo Failed
+    Set project = ThisWorkbook.VBProject
+    Set existing = FindComponent(project, "ClipboardBoxForm")
+    If Not existing Is Nothing Then
+        MsgBox "既に導入済みです。OpenClipboardBox を実行してください。", vbInformation
+        Exit Sub
+    End If
+    Set existing = FindComponent(project, "ClipboardBoxEngine")
+    If Not existing Is Nothing Then
+        MsgBox "同名モジュールがあります。専用の空ブックを使用してください。", vbInformation
+        Exit Sub
+    End If
+    Set page = project.VBComponents.Add(3)
+    page.Name = "ClipboardBoxForm"
+    page.Properties("Caption").Value = "クリップボードボックス"
+    page.Properties("Width").Value = 535
+    page.Properties("Height").Value = 425
+    page.Properties("BackColor").Value = RGB(247, 250, 248)
+    BuildBoxControls page.Designer
+    ReplaceCode page.CodeModule, FormSource()
+    Set engine = project.VBComponents.Add(1)
+    engine.Name = "ClipboardBoxEngine"
+    ReplaceCode engine.CodeModule, EngineSource()
+    ThisWorkbook.Save
+    installed = True
+    Application.Run "'" & Replace(ThisWorkbook.Name, "'", "''") & "'!OpenClipboardBox"
+    Exit Sub
+Failed:
+    errorText = Err.Description
+    If installed Then
+        MsgBox "導入済みですが起動に失敗しました。OpenClipboardBox を実行してください：" & errorText, vbExclamation
+        Exit Sub
+    End If
+    On Error Resume Next
+    If Not engine Is Nothing Then project.VBComponents.Remove engine
+    If Not page Is Nothing Then project.VBComponents.Remove page
+    On Error GoTo 0
+    MsgBox "導入できませんでした：" & errorText, vbExclamation
+End Sub
+
+Private Function FindComponent(ByVal project As Object, ByVal entry As String) As Object
+    On Error Resume Next
+    Set FindComponent = project.VBComponents(entry)
+    On Error GoTo 0
+End Function
+
+Private Sub ReplaceCode(ByVal moduleCode As Object, ByVal source As String)
+    If moduleCode.CountOfLines > 0 Then moduleCode.DeleteLines 1, moduleCode.CountOfLines
+    moduleCode.AddFromString source
+End Sub
+
+Private Sub BuildBoxControls(ByVal designer As Object)
+    Dim c As Object
+    Set c = MakeControl(designer, "CommandButton", "btnImport", "取込（Edge）", Array(12, 10, 96, 25))
+    Set c = MakeControl(designer, "CommandButton", "btnClear", "消去", Array(114, 10, 56, 25))
+    Set c = MakeControl(designer, "CommandButton", "btnSample", "サンプル", Array(176, 10, 76, 25))
+    Set c = MakeControl(designer, "CheckBox", "chkHeader", "先頭行は見出し", Array(270, 14, 142, 18))
+    Set c = MakeControl(designer, "TextBox", "txtInput", "", Array(12, 43, 503, 66))
+    c.MultiLine = True
+    c.WordWrap = False
+    c.ScrollBars = 3
+    c.MaxLength = 0
+    Set c = MakeControl(designer, "Label", "lblRecord", "取り出す行", Array(12, 119, 90, 18))
+    Set c = MakeControl(designer, "ComboBox", "cboRecord", "", Array(104, 116, 411, 23))
+    c.Style = 2
+    Set c = MakeControl(designer, "CommandButton", "btnName", "氏名", Array(12, 147, 154, 29))
+    Set c = MakeControl(designer, "CommandButton", "btnAddress", "住所", Array(180, 147, 154, 29))
+    Set c = MakeControl(designer, "CommandButton", "btnNumber", "共通番号", Array(348, 147, 167, 29))
+    Set c = MakeControl(designer, "Label", "lblFields", "全項目（クリックでコピー）", Array(12, 185, 220, 18))
+    Set c = MakeControl(designer, "CheckBox", "chkMulti", "複数選択する", Array(250, 183, 125, 18))
+    Set c = MakeControl(designer, "ListBox", "lstFields", "", Array(12, 207, 503, 132))
+    c.ColumnCount = 2
+    c.ColumnWidths = "145 pt;335 pt"
+    c.IntegralHeight = False
+    Set c = MakeControl(designer, "CommandButton", "btnMulti", "まとめコピー", Array(12, 347, 155, 25))
+    Set c = MakeControl(designer, "CommandButton", "btnSaveGroup", "組合せ登録", Array(180, 347, 154, 25))
+    Set c = MakeControl(designer, "CommandButton", "btnGroup", "登録済み", Array(348, 347, 167, 25))
+    Set c = MakeControl(designer, "Label", "lblStatus", "", Array(12, 380, 503, 20))
+End Sub
+
+Private Function MakeControl(ByVal designer As Object, ByVal kind As String, ByVal entry As String, ByVal label As String, ByVal bounds As Variant) As Object
+    Dim c As Object
+    Set c = designer.Controls.Add("Forms." & kind & ".1", entry, True)
+    c.Left = bounds(0)
+    c.Top = bounds(1)
+    c.Width = bounds(2)
+    c.Height = bounds(3)
+    c.Font.Name = "Yu Gothic UI"
+    c.Font.Size = 10
+    If kind = "CommandButton" Or kind = "Label" Or kind = "CheckBox" Then c.Caption = label
+    If kind = "CommandButton" Then
+        c.BackColor = RGB(228, 241, 233)
+        c.ForeColor = RGB(18, 65, 48)
+        c.Font.Bold = True
+    End If
+    Set MakeControl = c
+End Function
+
+Private Function FormSource() As String
+    Dim s As String
+    s = s & "Option Explicit" & vbCrLf
+    s = s & "Private mRows As Collection" & vbCrLf
+    s = s & "Private mHeadings As Variant" & vbCrLf
+    s = s & "Private mWidth As Long" & vbCrLf
+    s = s & "Private mBusy As Boolean" & vbCrLf
+    s = s & "Private mFixed(1 To 3) As Long" & vbCrLf
+    s = s & "Private mGroup As String" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Private Sub UserForm_Initialize()" & vbCrLf
+    s = s & "    Dim p As Object" & vbCrLf
+    s = s & "    chkHeader.Value = True" & vbCrLf
+    s = s & "    On Error Resume Next" & vbCrLf
+    s = s & "    Set p = ThisWorkbook.CustomDocumentProperties(""ClipboardBoxGroup"")" & vbCrLf
+    s = s & "    If Not p Is Nothing Then mGroup = CStr(p.Value)" & vbCrLf
+    s = s & "    On Error GoTo 0" & vbCrLf
+    s = s & "    ShowHint ""Edgeで一覧をコピーして「取込」を押してください。""" & vbCrLf
+    s = s & "End Sub" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Private Sub btnImport_Click()" & vbCrLf
+    s = s & "    Dim clip As MSForms.DataObject, s As String" & vbCrLf
+    s = s & "    On Error GoTo Failed" & vbCrLf
+    s = s & "    Set clip = New MSForms.DataObject" & vbCrLf
+    s = s & "    clip.GetFromClipboard" & vbCrLf
+    s = s & "    s = clip.GetText(1)" & vbCrLf
+    s = s & "    If Len(s) = 0 Then GoTo Failed" & vbCrLf
+    s = s & "    mBusy = True" & vbCrLf
+    s = s & "    txtInput.Text = s" & vbCrLf
+    s = s & "    mBusy = False" & vbCrLf
+    s = s & "    ReadInput" & vbCrLf
+    s = s & "    Exit Sub" & vbCrLf
+    s = s & "Failed:" & vbCrLf
+    s = s & "    mBusy = False" & vbCrLf
+    s = s & "    txtInput.Text = """"" & vbCrLf
+    s = s & "    ResetList" & vbCrLf
+    s = s & "    ShowHint ""文字として取り込めません。下の貼付欄への Ctrl+V も試してください。""" & vbCrLf
+    s = s & "End Sub" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Private Sub txtInput_Change()" & vbCrLf
+    s = s & "    If Not mBusy Then ReadInput" & vbCrLf
+    s = s & "End Sub" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Private Sub chkHeader_Click()" & vbCrLf
+    s = s & "    If Not mBusy Then ReadInput" & vbCrLf
+    s = s & "End Sub" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Private Sub btnClear_Click()" & vbCrLf
+    s = s & "    mBusy = True" & vbCrLf
+    s = s & "    txtInput.Text = """"" & vbCrLf
+    s = s & "    mBusy = False" & vbCrLf
+    s = s & "    ResetList" & vbCrLf
+    s = s & "    ShowHint ""一覧を消去しました。""" & vbCrLf
+    s = s & "End Sub" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Private Sub btnSample_Click()" & vbCrLf
+    s = s & "    mBusy = True" & vbCrLf
+    s = s & "    txtInput.Text = ""氏名"" & vbTab & ""住所"" & vbTab & ""共通番号"" & vbTab & ""署名"" & vbTab & ""備考"" & vbCrLf & _" & vbCrLf
+    s = s & "        ""山田 太郎"" & vbTab & ""静岡市サンプル町1"" & vbTab & ""00012345"" & vbTab & ""見本署"" & vbTab & ""確認中"" & vbCrLf & _" & vbCrLf
+    s = s & "        ""鈴木 花子"" & vbTab & vbTab & ""00012346"" & vbTab & ""見本署"" & vbTab & ""折り返し""" & vbCrLf
+    s = s & "    chkHeader.Value = True" & vbCrLf
+    s = s & "    mBusy = False" & vbCrLf
+    s = s & "    ReadInput" & vbCrLf
+    s = s & "End Sub" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Private Sub ResetList()" & vbCrLf
+    s = s & "    Dim i As Long" & vbCrLf
+    s = s & "    mBusy = True" & vbCrLf
+    s = s & "    Set mRows = Nothing" & vbCrLf
+    s = s & "    mHeadings = Empty" & vbCrLf
+    s = s & "    mWidth = 0" & vbCrLf
+    s = s & "    For i = 1 To 3" & vbCrLf
+    s = s & "        mFixed(i) = 0" & vbCrLf
+    s = s & "    Next i" & vbCrLf
+    s = s & "    cboRecord.Clear" & vbCrLf
+    s = s & "    lstFields.Clear" & vbCrLf
+    s = s & "    mBusy = False" & vbCrLf
+    s = s & "End Sub" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Private Sub ReadInput()" & vbCrLf
+    s = s & "    Dim parsed As Collection, rowData As Variant, i As Long, c As Long" & vbCrLf
+    s = s & "    Dim first As Long, rowLabel As String, nameCol As Long, errorText As String" & vbCrLf
+    s = s & "    On Error GoTo Failed" & vbCrLf
+    s = s & "    ResetList" & vbCrLf
+    s = s & "    If Len(txtInput.Text) = 0 Then Exit Sub" & vbCrLf
+    s = s & "    Set parsed = ClipParseTable(txtInput.Text)" & vbCrLf
+    s = s & "    If parsed.Count = 0 Then Exit Sub" & vbCrLf
+    s = s & "    For Each rowData In parsed" & vbCrLf
+    s = s & "        If UBound(rowData) > mWidth Then mWidth = UBound(rowData)" & vbCrLf
+    s = s & "    Next rowData" & vbCrLf
+    s = s & "    ReDim mHeadings(1 To mWidth)" & vbCrLf
+    s = s & "    If chkHeader.Value Then" & vbCrLf
+    s = s & "        rowData = parsed(1)" & vbCrLf
+    s = s & "        For c = 1 To mWidth" & vbCrLf
+    s = s & "            mHeadings(c) = Trim$(ClipField(rowData, c))" & vbCrLf
+    s = s & "        Next c" & vbCrLf
+    s = s & "        first = 2" & vbCrLf
+    s = s & "    Else" & vbCrLf
+    s = s & "        first = 1" & vbCrLf
+    s = s & "    End If" & vbCrLf
+    s = s & "    If parsed.Count < first Then" & vbCrLf
+    s = s & "        ShowHint ""データ行がありません。見出しなしの場合はチェックを外してください。""" & vbCrLf
+    s = s & "        Exit Sub" & vbCrLf
+    s = s & "    End If" & vbCrLf
+    s = s & "    Set mRows = New Collection" & vbCrLf
+    s = s & "    mFixed(1) = FindPreset(Array(""氏名"", ""名前"", ""氏名法人名"", ""氏名・法人名""))" & vbCrLf
+    s = s & "    mFixed(2) = FindPreset(Array(""住所"", ""住所・所在地"", ""住所所在地""))" & vbCrLf
+    s = s & "    mFixed(3) = FindPreset(Array(""共通番号"", ""共通番号-枝番"", ""共通番号－枝番"", ""共通番号枝番"", ""共通番号枝番号""))" & vbCrLf
+    s = s & "    nameCol = mFixed(1)" & vbCrLf
+    s = s & "    If nameCol = 0 Then nameCol = 1" & vbCrLf
+    s = s & "    mBusy = True" & vbCrLf
+    s = s & "    For i = first To parsed.Count" & vbCrLf
+    s = s & "        rowData = parsed(i)" & vbCrLf
+    s = s & "        mRows.Add rowData" & vbCrLf
+    s = s & "        rowLabel = ClipDisplay(ClipField(rowData, nameCol))" & vbCrLf
+    s = s & "        cboRecord.AddItem (i - first + 1) & ""行目  "" & rowLabel" & vbCrLf
+    s = s & "    Next i" & vbCrLf
+    s = s & "    cboRecord.ListIndex = 0" & vbCrLf
+    s = s & "    mBusy = False" & vbCrLf
+    s = s & "    DisplayRecord" & vbCrLf
+    s = s & "    ShowHint mRows.Count & ""件を取込。項目をクリックするとコピーできます。""" & vbCrLf
+    s = s & "    Exit Sub" & vbCrLf
+    s = s & "Failed:" & vbCrLf
+    s = s & "    errorText = Err.Description" & vbCrLf
+    s = s & "    ResetList" & vbCrLf
+    s = s & "    ShowHint ""取込を確認してください："" & errorText" & vbCrLf
+    s = s & "End Sub" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Private Function FindPreset(ByVal aliases As Variant) As Long" & vbCrLf
+    s = s & "    Dim i As Long, k As Variant, matches As Long" & vbCrLf
+    s = s & "    For i = 1 To mWidth" & vbCrLf
+    s = s & "        For Each k In aliases" & vbCrLf
+    s = s & "            If CStr(mHeadings(i)) = CStr(k) Then" & vbCrLf
+    s = s & "                FindPreset = i" & vbCrLf
+    s = s & "                matches = matches + 1" & vbCrLf
+    s = s & "                Exit For" & vbCrLf
+    s = s & "            End If" & vbCrLf
+    s = s & "        Next k" & vbCrLf
+    s = s & "    Next i" & vbCrLf
+    s = s & "    If matches <> 1 Then FindPreset = 0" & vbCrLf
+    s = s & "End Function" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Private Sub cboRecord_Change()" & vbCrLf
+    s = s & "    If Not mBusy Then DisplayRecord" & vbCrLf
+    s = s & "End Sub" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Private Sub DisplayRecord()" & vbCrLf
+    s = s & "    Dim rowData As Variant, c As Long, label As String" & vbCrLf
+    s = s & "    If mRows Is Nothing Then Exit Sub" & vbCrLf
+    s = s & "    If cboRecord.ListIndex < 0 Then Exit Sub" & vbCrLf
+    s = s & "    rowData = mRows(cboRecord.ListIndex + 1)" & vbCrLf
+    s = s & "    mBusy = True" & vbCrLf
+    s = s & "    lstFields.Clear" & vbCrLf
+    s = s & "    For c = 1 To mWidth" & vbCrLf
+    s = s & "        label = CStr(mHeadings(c))" & vbCrLf
+    s = s & "        If Len(label) = 0 Then label = c & ""列目""" & vbCrLf
+    s = s & "        lstFields.AddItem label" & vbCrLf
+    s = s & "        lstFields.List(c - 1, 1) = ClipDisplay(ClipField(rowData, c))" & vbCrLf
+    s = s & "    Next c" & vbCrLf
+    s = s & "    mBusy = False" & vbCrLf
+    s = s & "End Sub" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Private Sub btnName_Click()" & vbCrLf
+    s = s & "    CopyFixed 1" & vbCrLf
+    s = s & "End Sub" & vbCrLf
+    s = s & "Private Sub btnAddress_Click()" & vbCrLf
+    s = s & "    CopyFixed 2" & vbCrLf
+    s = s & "End Sub" & vbCrLf
+    s = s & "Private Sub btnNumber_Click()" & vbCrLf
+    s = s & "    CopyFixed 3" & vbCrLf
+    s = s & "End Sub" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Private Sub CopyFixed(ByVal kind As Long)" & vbCrLf
+    s = s & "    Dim rowData As Variant" & vbCrLf
+    s = s & "    If mRows Is Nothing Then Exit Sub" & vbCrLf
+    s = s & "    If mFixed(kind) = 0 Then" & vbCrLf
+    s = s & "        ShowHint ""列が特定できません。全項目から選んでください。""" & vbCrLf
+    s = s & "        Exit Sub" & vbCrLf
+    s = s & "    End If" & vbCrLf
+    s = s & "    rowData = mRows(cboRecord.ListIndex + 1)" & vbCrLf
+    s = s & "    CopyText ClipField(rowData, mFixed(kind))" & vbCrLf
+    s = s & "End Sub" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Private Sub chkMulti_Click()" & vbCrLf
+    s = s & "    mBusy = True" & vbCrLf
+    s = s & "    If chkMulti.Value Then" & vbCrLf
+    s = s & "        lstFields.MultiSelect = 1" & vbCrLf
+    s = s & "    Else" & vbCrLf
+    s = s & "        lstFields.MultiSelect = 0" & vbCrLf
+    s = s & "    End If" & vbCrLf
+    s = s & "    lstFields.ListIndex = -1" & vbCrLf
+    s = s & "    mBusy = False" & vbCrLf
+    s = s & "    If chkMulti.Value Then" & vbCrLf
+    s = s & "        ShowHint ""必要な項目をクリックして「まとめコピー」を押します。""" & vbCrLf
+    s = s & "    Else" & vbCrLf
+    s = s & "        ShowHint ""任意の項目をクリックすると、その値だけコピーします。""" & vbCrLf
+    s = s & "    End If" & vbCrLf
+    s = s & "End Sub" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Private Sub lstFields_Click()" & vbCrLf
+    s = s & "    Dim rowData As Variant" & vbCrLf
+    s = s & "    If mBusy Or chkMulti.Value Then Exit Sub" & vbCrLf
+    s = s & "    If mRows Is Nothing Then Exit Sub" & vbCrLf
+    s = s & "    If lstFields.ListIndex < 0 Then Exit Sub" & vbCrLf
+    s = s & "    rowData = mRows(cboRecord.ListIndex + 1)" & vbCrLf
+    s = s & "    CopyText ClipField(rowData, lstFields.ListIndex + 1)" & vbCrLf
+    s = s & "    mBusy = True" & vbCrLf
+    s = s & "    lstFields.ListIndex = -1" & vbCrLf
+    s = s & "    mBusy = False" & vbCrLf
+    s = s & "End Sub" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Private Sub btnMulti_Click()" & vbCrLf
+    s = s & "    Dim rowData As Variant, i As Long, values As Collection" & vbCrLf
+    s = s & "    If mRows Is Nothing Then Exit Sub" & vbCrLf
+    s = s & "    Set values = New Collection" & vbCrLf
+    s = s & "    rowData = mRows(cboRecord.ListIndex + 1)" & vbCrLf
+    s = s & "    For i = 0 To lstFields.ListCount - 1" & vbCrLf
+    s = s & "        If lstFields.Selected(i) Then values.Add ClipField(rowData, i + 1)" & vbCrLf
+    s = s & "    Next i" & vbCrLf
+    s = s & "    If values.Count = 0 Then" & vbCrLf
+    s = s & "        ShowHint ""先にコピーしたい項目を選んでください。""" & vbCrLf
+    s = s & "        Exit Sub" & vbCrLf
+    s = s & "    End If" & vbCrLf
+    s = s & "    CopyText ClipJoin(values)" & vbCrLf
+    s = s & "End Sub" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Private Sub btnSaveGroup_Click()" & vbCrLf
+    s = s & "    Dim keys As Collection, i As Long, key As String" & vbCrLf
+    s = s & "    If mRows Is Nothing Then Exit Sub" & vbCrLf
+    s = s & "    Set keys = New Collection" & vbCrLf
+    s = s & "    If Not chkHeader.Value Then" & vbCrLf
+    s = s & "        ShowHint ""見出しなしの一覧は、今回のまとめコピーで使用できます。""" & vbCrLf
+    s = s & "        Exit Sub" & vbCrLf
+    s = s & "    End If" & vbCrLf
+    s = s & "    For i = 0 To lstFields.ListCount - 1" & vbCrLf
+    s = s & "        If lstFields.Selected(i) Then" & vbCrLf
+    s = s & "            key = CStr(mHeadings(i + 1))" & vbCrLf
+    s = s & "            If Len(key) = 0 Or FindPreset(Array(key)) <> i + 1 Then" & vbCrLf
+    s = s & "                ShowHint ""登録には一意の見出しが必要です。""" & vbCrLf
+    s = s & "                Exit Sub" & vbCrLf
+    s = s & "            End If" & vbCrLf
+    s = s & "            keys.Add key" & vbCrLf
+    s = s & "        End If" & vbCrLf
+    s = s & "    Next i" & vbCrLf
+    s = s & "    If keys.Count = 0 Then Exit Sub" & vbCrLf
+    s = s & "    key = ClipJoin(keys)" & vbCrLf
+    s = s & "    If Len(key) > 255 Then" & vbCrLf
+    s = s & "        ShowHint ""登録する見出しが長すぎます。項目を減らしてください。""" & vbCrLf
+    s = s & "        Exit Sub" & vbCrLf
+    s = s & "    End If" & vbCrLf
+    s = s & "    On Error GoTo Failed" & vbCrLf
+    s = s & "    On Error Resume Next" & vbCrLf
+    s = s & "    ThisWorkbook.CustomDocumentProperties(""ClipboardBoxGroup"").Delete" & vbCrLf
+    s = s & "    On Error GoTo Failed" & vbCrLf
+    s = s & "    ThisWorkbook.CustomDocumentProperties.Add ""ClipboardBoxGroup"", False, 4, key" & vbCrLf
+    s = s & "    mGroup = key" & vbCrLf
+    s = s & "    ThisWorkbook.Save" & vbCrLf
+    s = s & "    ShowHint ""組合せを登録しました。次から「登録済み」でコピーできます。""" & vbCrLf
+    s = s & "    Exit Sub" & vbCrLf
+    s = s & "Failed:" & vbCrLf
+    s = s & "    ShowHint ""設定を保存できませんでした："" & Err.Description" & vbCrLf
+    s = s & "End Sub" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Private Sub btnGroup_Click()" & vbCrLf
+    s = s & "    Dim key As Variant, c As Long, values As Collection, rowData As Variant" & vbCrLf
+    s = s & "    If mRows Is Nothing Then Exit Sub" & vbCrLf
+    s = s & "    If Len(mGroup) = 0 Then" & vbCrLf
+    s = s & "        ShowHint ""組合せが未登録です。""" & vbCrLf
+    s = s & "        Exit Sub" & vbCrLf
+    s = s & "    End If" & vbCrLf
+    s = s & "    Set values = New Collection" & vbCrLf
+    s = s & "    rowData = mRows(cboRecord.ListIndex + 1)" & vbCrLf
+    s = s & "    For Each key In Split(mGroup, vbTab)" & vbCrLf
+    s = s & "        c = FindPreset(Array(key))" & vbCrLf
+    s = s & "        If c = 0 Then" & vbCrLf
+    s = s & "            ShowHint ""登録した項目が見つかりません："" & key" & vbCrLf
+    s = s & "            Exit Sub" & vbCrLf
+    s = s & "        End If" & vbCrLf
+    s = s & "        values.Add ClipField(rowData, c)" & vbCrLf
+    s = s & "    Next key" & vbCrLf
+    s = s & "    CopyText ClipJoin(values)" & vbCrLf
+    s = s & "End Sub" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Private Sub CopyText(ByVal value As String)" & vbCrLf
+    s = s & "    Dim clip As MSForms.DataObject" & vbCrLf
+    s = s & "    If Len(value) = 0 Then" & vbCrLf
+    s = s & "        ShowHint ""空欄のため、コピーは行いません。""" & vbCrLf
+    s = s & "        Exit Sub" & vbCrLf
+    s = s & "    End If" & vbCrLf
+    s = s & "    On Error GoTo Failed" & vbCrLf
+    s = s & "    Set clip = New MSForms.DataObject" & vbCrLf
+    s = s & "    clip.SetText value, 1" & vbCrLf
+    s = s & "    clip.PutInClipboard" & vbCrLf
+    s = s & "    ShowHint ""コピーしました。貼付先で Ctrl+V。""" & vbCrLf
+    s = s & "    Exit Sub" & vbCrLf
+    s = s & "Failed:" & vbCrLf
+    s = s & "    ShowHint ""クリップボードにコピーできませんでした："" & Err.Description" & vbCrLf
+    s = s & "End Sub" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Private Sub ShowHint(ByVal message As String)" & vbCrLf
+    s = s & "    lblStatus.Caption = message" & vbCrLf
+    s = s & "End Sub" & vbCrLf
+    s = s & "" & vbCrLf
+    FormSource = s
+End Function
+
+Private Function EngineSource() As String
+    Dim s As String
+    s = s & "Option Explicit" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Public Function ClipParseTable(ByVal inputText As String) As Collection" & vbCrLf
+    s = s & "    Dim rows As New Collection, fields As New Collection" & vbCrLf
+    s = s & "    Dim i As Long, j As Long, value As String, ch As String" & vbCrLf
+    s = s & "    Dim rowHasValue As Boolean, needEnd As Boolean" & vbCrLf
+    s = s & "    If Len(inputText) > 1000000 Then Err.Raise 5, , ""100万文字を超えています。""" & vbCrLf
+    s = s & "    i = 1" & vbCrLf
+    s = s & "    Do While i <= Len(inputText)" & vbCrLf
+    s = s & "        ch = Mid$(inputText, i, 1)" & vbCrLf
+    s = s & "        If ch = """""""" And Len(value) = 0 Then" & vbCrLf
+    s = s & "            j = ClipQuotedEnd(inputText, i)" & vbCrLf
+    s = s & "            If j > 0 Then" & vbCrLf
+    s = s & "                value = Replace(Mid$(inputText, i + 1, j - i - 1), """""""""""", """""""")" & vbCrLf
+    s = s & "                i = j + 1" & vbCrLf
+    s = s & "                GoTo NextChar" & vbCrLf
+    s = s & "            End If" & vbCrLf
+    s = s & "        End If" & vbCrLf
+    s = s & "        Select Case ch" & vbCrLf
+    s = s & "            Case vbTab" & vbCrLf
+    s = s & "                fields.Add value" & vbCrLf
+    s = s & "                If Len(value) > 0 Then rowHasValue = True" & vbCrLf
+    s = s & "                If fields.Count >= 150 Then Err.Raise 5, , ""150列以内の一覧を取り込んでください。""" & vbCrLf
+    s = s & "                value = """"" & vbCrLf
+    s = s & "                needEnd = True" & vbCrLf
+    s = s & "            Case vbLf, vbCr" & vbCrLf
+    s = s & "                ClipFinishRow rows, fields, value, rowHasValue" & vbCrLf
+    s = s & "                rowHasValue = False" & vbCrLf
+    s = s & "                value = """"" & vbCrLf
+    s = s & "                needEnd = False" & vbCrLf
+    s = s & "                If ch = vbCr And Mid$(inputText, i + 1, 1) = vbLf Then i = i + 1" & vbCrLf
+    s = s & "            Case Else" & vbCrLf
+    s = s & "                value = value & ch" & vbCrLf
+    s = s & "                needEnd = True" & vbCrLf
+    s = s & "        End Select" & vbCrLf
+    s = s & "        i = i + 1" & vbCrLf
+    s = s & "NextChar:" & vbCrLf
+    s = s & "    Loop" & vbCrLf
+    s = s & "    If needEnd Or Len(value) > 0 Or fields.Count > 0 Then ClipFinishRow rows, fields, value, rowHasValue" & vbCrLf
+    s = s & "    Set ClipParseTable = rows" & vbCrLf
+    s = s & "End Function" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Private Function ClipQuotedEnd(ByVal text As String, ByVal first As Long) As Long" & vbCrLf
+    s = s & "    Dim p As Long, separator As String" & vbCrLf
+    s = s & "    p = first + 1" & vbCrLf
+    s = s & "    Do" & vbCrLf
+    s = s & "        p = InStr(p, text, """""""")" & vbCrLf
+    s = s & "        If p = 0 Then Exit Function" & vbCrLf
+    s = s & "        If Mid$(text, p + 1, 1) = """""""" Then" & vbCrLf
+    s = s & "            p = p + 2" & vbCrLf
+    s = s & "        Else" & vbCrLf
+    s = s & "            separator = Mid$(text, p + 1, 1)" & vbCrLf
+    s = s & "            If Len(separator) = 0 Or separator = vbTab Or separator = vbCr Or separator = vbLf Then ClipQuotedEnd = p" & vbCrLf
+    s = s & "            Exit Function" & vbCrLf
+    s = s & "        End If" & vbCrLf
+    s = s & "    Loop" & vbCrLf
+    s = s & "End Function" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Private Sub ClipFinishRow(ByVal rows As Collection, ByRef fields As Collection, ByVal value As String, ByVal rowHasValue As Boolean)" & vbCrLf
+    s = s & "    Dim data() As String, c As Long" & vbCrLf
+    s = s & "    fields.Add value" & vbCrLf
+    s = s & "    If rowHasValue Or Len(value) > 0 Then" & vbCrLf
+    s = s & "        ReDim data(1 To fields.Count)" & vbCrLf
+    s = s & "        For c = 1 To fields.Count" & vbCrLf
+    s = s & "            data(c) = CStr(fields(c))" & vbCrLf
+    s = s & "        Next c" & vbCrLf
+    s = s & "        rows.Add data" & vbCrLf
+    s = s & "        If rows.Count > 3001 Then Err.Raise 5, , ""3,000件以内の一覧を取り込んでください。""" & vbCrLf
+    s = s & "    End If" & vbCrLf
+    s = s & "    Set fields = New Collection" & vbCrLf
+    s = s & "End Sub" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Public Function ClipField(ByVal data As Variant, ByVal position As Long) As String" & vbCrLf
+    s = s & "    If position > 0 And position <= UBound(data) Then ClipField = CStr(data(position))" & vbCrLf
+    s = s & "End Function" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Public Function ClipDisplay(ByVal value As String) As String" & vbCrLf
+    s = s & "    If Len(value) = 0 Then" & vbCrLf
+    s = s & "        ClipDisplay = ""（空欄）""" & vbCrLf
+    s = s & "    Else" & vbCrLf
+    s = s & "        ClipDisplay = Replace(Replace(Replace(value, vbCrLf, "" ↵ ""), vbCr, "" ↵ ""), vbLf, "" ↵ "")" & vbCrLf
+    s = s & "    End If" & vbCrLf
+    s = s & "End Function" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Public Function ClipJoin(ByVal values As Collection) As String" & vbCrLf
+    s = s & "    Dim i As Long" & vbCrLf
+    s = s & "    For i = 1 To values.Count" & vbCrLf
+    s = s & "        If i > 1 Then ClipJoin = ClipJoin & vbTab" & vbCrLf
+    s = s & "        ClipJoin = ClipJoin & CStr(values(i))" & vbCrLf
+    s = s & "    Next i" & vbCrLf
+    s = s & "End Function" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Public Sub OpenClipboardBox()" & vbCrLf
+    s = s & "    ClipboardBoxForm.Show vbModeless" & vbCrLf
+    s = s & "End Sub" & vbCrLf
+    s = s & "" & vbCrLf
+    EngineSource = s
+End Function
