@@ -28,6 +28,7 @@ Public Sub InstallClipboardBox()
     page.Properties("Height").Value = 535
     page.Properties("BackColor").Value = RGB(247, 250, 248)
     BuildBoxControls page.Designer
+    BuildTransferControls page.Designer
     ReplaceCode page.CodeModule, FormSource()
     Set engine = project.VBComponents.Add(1)
     engine.Name = "ClipboardBoxEngine"
@@ -47,6 +48,48 @@ Failed:
     If Not page Is Nothing Then project.VBComponents.Remove page
     On Error GoTo 0
     MsgBox "導入できませんでした：" & errorText, vbExclamation
+End Sub
+
+' 保存済みの既存コピーを更新。既存の定型設定・組合せ設定は保持する。
+Public Sub UpgradeClipboardBoxTransfer()
+    Dim project As Object, page As Object, engine As Object, frm As Object
+    Dim tabControl As Object, errorText As String
+    If ThisWorkbook.Path = "" Or ThisWorkbook.FileFormat <> 52 Then
+        MsgBox "保存済みの .xlsm コピーを使用してください。", vbInformation
+        Exit Sub
+    End If
+    On Error GoTo Failed
+    Set project = ThisWorkbook.VBProject
+    Set page = FindComponent(project, "ClipboardBoxForm")
+    Set engine = FindComponent(project, "ClipboardBoxEngine")
+    If page Is Nothing Or engine Is Nothing Then
+        MsgBox "未導入です。InstallClipboardBox を実行してください。", vbInformation
+        Exit Sub
+    End If
+    For Each frm In VBA.UserForms
+        If TypeName(frm) = "ClipboardBoxForm" Then
+            MsgBox "クリップボードボックスを閉じてから実行してください。", vbInformation
+            Exit Sub
+        End If
+    Next frm
+    Set tabControl = page.Designer.Controls("tabsMode")
+    If tabControl.Tabs.Count <> 2 Then
+        MsgBox "今回の更新は定型・自由の2タブ版が対象です。", vbInformation
+        Exit Sub
+    End If
+    If InStr(1, engine.CodeModule.Lines(1, engine.CodeModule.CountOfLines), "ClipNormalizePairs", vbBinaryCompare) = 0 Then
+        MsgBox "対象の版を確認してください。", vbInformation
+        Exit Sub
+    End If
+    BuildTransferControls page.Designer
+    ReplaceCode engine.CodeModule, EngineSource()
+    ReplaceCode page.CodeModule, FormSource()
+    ThisWorkbook.Save
+    Application.Run "'" & Replace(ThisWorkbook.Name, "'", "''") & "'!OpenClipboardBox"
+    Exit Sub
+Failed:
+    errorText = Err.Description
+    MsgBox "更新できませんでした。保存せず閉じてください：" & errorText, vbExclamation
 End Sub
 
 Private Function FindComponent(ByVal project As Object, ByVal entry As String) As Object
@@ -111,6 +154,34 @@ Private Sub BuildBoxControls(ByVal designer As Object)
     Set c = MakeControl(designer, "Label", "lblStatus", "", Array(12, 478, 715, 22))
 End Sub
 
+Private Sub BuildTransferControls(ByVal designer As Object)
+    Dim c As Object
+    Set c = designer.Controls("tabsMode")
+    c.Tabs.Add "tabTransfer", "セル転記"
+    Set c = MakeControl(designer, "Label", "lblTransferHelp", "項目名を選び、Excelのセルをクリックして登録します。", Array(12, 181, 715, 20))
+    c.Visible = False
+    Set c = MakeControl(designer, "ComboBox", "cboTransferItem", "", Array(12, 206, 290, 25))
+    c.Style = 2
+    c.Visible = False
+    Set c = MakeControl(designer, "CommandButton", "btnSelectCell", "転記先を選択・登録", Array(308, 206, 185, 25))
+    c.Visible = False
+    Set c = MakeControl(designer, "CommandButton", "btnRemoveTransfer", "選択設定を削除", Array(499, 206, 228, 25))
+    c.Visible = False
+    Set c = MakeControl(designer, "Label", "lblTransferColumns", "項目名                  転記する値                         転記先（ファイル・シート・セル）                     状態", Array(12, 242, 715, 18))
+    c.Font.Size = 9
+    c.Visible = False
+    Set c = MakeControl(designer, "ListBox", "lstTransfer", "", Array(12, 264, 715, 168))
+    c.ColumnCount = 4
+    c.ColumnWidths = "120 pt;180 pt;290 pt;105 pt"
+    c.IntegralHeight = False
+    c.MultiSelect = 1
+    c.Visible = False
+    Set c = MakeControl(designer, "CommandButton", "btnTransfer", "選択項目を一括転記", Array(12, 443, 200, 24))
+    c.Visible = False
+    Set c = MakeControl(designer, "CommandButton", "btnTransferRefresh", "転記先を再確認", Array(218, 443, 145, 24))
+    c.Visible = False
+End Sub
+
 Private Function MakeControl(ByVal designer As Object, ByVal kind As String, ByVal entry As String, ByVal label As String, ByVal bounds As Variant) As Object
     Dim c As Object
     Set c = designer.Controls.Add("Forms." & kind & ".1", entry, True)
@@ -133,6 +204,8 @@ Private Function FormSource() As String
     Dim s As String
     s = s & "Option Explicit" & vbCrLf
     s = s & "Private Const PRESET_COUNT As Long = 8" & vbCrLf
+    s = s & "Private mTransferMode As Boolean" & vbCrLf
+    s = s & "Private mTransfers As Collection" & vbCrLf
     s = s & "Private mPairText As String" & vbCrLf
     s = s & "Private mFreeText As String" & vbCrLf
     s = s & "Private mRows As Collection" & vbCrLf
@@ -161,13 +234,13 @@ Private Function FormSource() As String
     s = s & "" & vbCrLf
     s = s & "Private Sub tabsMode_Change()" & vbCrLf
     s = s & "    If mBusy Then Exit Sub" & vbCrLf
-    s = s & "    If mIsPaired = (tabsMode.Value = 0) Then Exit Sub" & vbCrLf
     s = s & "    If mIsPaired Then" & vbCrLf
     s = s & "        mPairText = txtInput.Text" & vbCrLf
     s = s & "    Else" & vbCrLf
     s = s & "        mFreeText = txtInput.Text" & vbCrLf
     s = s & "    End If" & vbCrLf
-    s = s & "    mIsPaired = (tabsMode.Value = 0)" & vbCrLf
+    s = s & "    mIsPaired = (tabsMode.Value <> 1)" & vbCrLf
+    s = s & "    mTransferMode = (tabsMode.Value = 2)" & vbCrLf
     s = s & "    ApplyModeLayout" & vbCrLf
     s = s & "    mBusy = True" & vbCrLf
     s = s & "    If mIsPaired Then" & vbCrLf
@@ -180,21 +253,36 @@ Private Function FormSource() As String
     s = s & "End Sub" & vbCrLf
     s = s & "" & vbCrLf
     s = s & "Private Sub ApplyModeLayout()" & vbCrLf
-    s = s & "    Dim i As Long" & vbCrLf
+    s = s & "    Dim i As Long, isPreset As Boolean" & vbCrLf
+    s = s & "    isPreset = mIsPaired And Not mTransferMode" & vbCrLf
     s = s & "    btnImportPair.Visible = mIsPaired" & vbCrLf
     s = s & "    btnImportFree.Visible = Not mIsPaired" & vbCrLf
-    s = s & "    lblPresetTitle.Visible = mIsPaired" & vbCrLf
-    s = s & "    lblPresetHelp.Visible = mIsPaired" & vbCrLf
-    s = s & "    lblDivider.Visible = mIsPaired" & vbCrLf
-    s = s & "    btnPresetSave.Visible = mIsPaired" & vbCrLf
-    s = s & "    btnPresetReset.Visible = mIsPaired" & vbCrLf
-    s = s & "    btnSaveGroup.Visible = mIsPaired" & vbCrLf
-    s = s & "    btnGroup.Visible = mIsPaired" & vbCrLf
+    s = s & "    lblPresetTitle.Visible = isPreset" & vbCrLf
+    s = s & "    lblPresetHelp.Visible = isPreset" & vbCrLf
+    s = s & "    lblDivider.Visible = isPreset" & vbCrLf
+    s = s & "    btnPresetSave.Visible = isPreset" & vbCrLf
+    s = s & "    btnPresetReset.Visible = isPreset" & vbCrLf
+    s = s & "    btnSaveGroup.Visible = isPreset" & vbCrLf
+    s = s & "    btnGroup.Visible = isPreset" & vbCrLf
     s = s & "    For i = 1 To PRESET_COUNT" & vbCrLf
-    s = s & "        PresetCombo(i).Visible = mIsPaired" & vbCrLf
-    s = s & "        PresetButton(i).Visible = mIsPaired" & vbCrLf
+    s = s & "        PresetCombo(i).Visible = isPreset" & vbCrLf
+    s = s & "        PresetButton(i).Visible = isPreset" & vbCrLf
     s = s & "    Next i" & vbCrLf
-    s = s & "    If mIsPaired Then" & vbCrLf
+    s = s & "    lblFields.Visible = Not mTransferMode" & vbCrLf
+    s = s & "    lstFields.Visible = Not mTransferMode" & vbCrLf
+    s = s & "    chkMulti.Visible = Not mTransferMode" & vbCrLf
+    s = s & "    btnMulti.Visible = Not mTransferMode" & vbCrLf
+    s = s & "    lblTransferHelp.Visible = mTransferMode" & vbCrLf
+    s = s & "    cboTransferItem.Visible = mTransferMode" & vbCrLf
+    s = s & "    btnSelectCell.Visible = mTransferMode" & vbCrLf
+    s = s & "    btnRemoveTransfer.Visible = mTransferMode" & vbCrLf
+    s = s & "    lblTransferColumns.Visible = mTransferMode" & vbCrLf
+    s = s & "    lstTransfer.Visible = mTransferMode" & vbCrLf
+    s = s & "    btnTransfer.Visible = mTransferMode" & vbCrLf
+    s = s & "    btnTransferRefresh.Visible = mTransferMode" & vbCrLf
+    s = s & "    If mTransferMode Then" & vbCrLf
+    s = s & "        lblMode.Caption = ""セル転記：定型取込と同じデータを使用""" & vbCrLf
+    s = s & "    ElseIf mIsPaired Then" & vbCrLf
     s = s & "        lblMode.Caption = ""定型：項目名を選び、直後の値を取得""" & vbCrLf
     s = s & "        lblFields.Caption = ""項目候補 → 直後の値""" & vbCrLf
     s = s & "        lblFields.Left = 282" & vbCrLf
@@ -278,6 +366,8 @@ Private Function FormSource() As String
     s = s & "    Next i" & vbCrLf
     s = s & "    cboRecord.Clear" & vbCrLf
     s = s & "    lstFields.Clear" & vbCrLf
+    s = s & "    cboTransferItem.Clear" & vbCrLf
+    s = s & "    lstTransfer.Clear" & vbCrLf
     s = s & "    For i = 1 To PRESET_COUNT" & vbCrLf
     s = s & "        PresetCombo(i).Clear" & vbCrLf
     s = s & "        PresetButton(i).Caption = ""未設定""" & vbCrLf
@@ -292,6 +382,7 @@ Private Function FormSource() As String
     s = s & "    On Error GoTo Failed" & vbCrLf
     s = s & "    ResetList" & vbCrLf
     s = s & "    If Len(txtInput.Text) = 0 Then" & vbCrLf
+    s = s & "        If mTransferMode Then RefreshTransferList" & vbCrLf
     s = s & "        ShowHint ""一覧をコピーして「取込」を押してください。""" & vbCrLf
     s = s & "        Exit Sub" & vbCrLf
     s = s & "    End If" & vbCrLf
@@ -302,6 +393,7 @@ Private Function FormSource() As String
     s = s & "        Set items = ClipNormalizeFree(parsed)" & vbCrLf
     s = s & "    End If" & vbCrLf
     s = s & "    If items.Count = 0 Then" & vbCrLf
+    s = s & "        If mTransferMode Then RefreshTransferList" & vbCrLf
     s = s & "        ShowHint ""取り込める値がありません。""" & vbCrLf
     s = s & "        Exit Sub" & vbCrLf
     s = s & "    End If" & vbCrLf
@@ -315,11 +407,16 @@ Private Function FormSource() As String
     s = s & "    Next entry" & vbCrLf
     s = s & "    Set mRows = New Collection" & vbCrLf
     s = s & "    mRows.Add values" & vbCrLf
-    s = s & "    If mIsPaired Then FillPresets" & vbCrLf
+    s = s & "    If mIsPaired And Not mTransferMode Then FillPresets" & vbCrLf
     s = s & "    mBusy = True" & vbCrLf
     s = s & "    cboRecord.AddItem ""取込結果："" & mWidth & ""項目""" & vbCrLf
     s = s & "    cboRecord.ListIndex = 0" & vbCrLf
     s = s & "    mBusy = False" & vbCrLf
+    s = s & "    If mTransferMode Then" & vbCrLf
+    s = s & "        RefreshTransferList" & vbCrLf
+    s = s & "        ShowHint ""転記する値と貼付先を確認して一括転記してください。""" & vbCrLf
+    s = s & "        Exit Sub" & vbCrLf
+    s = s & "    End If" & vbCrLf
     s = s & "    DisplayRecord" & vbCrLf
     s = s & "    If mIsPaired Then" & vbCrLf
     s = s & "        ShowHint ""必要な項目名を定型欄で選び「定型を保存」。ボタンで直後の値をコピーします。""" & vbCrLf
@@ -677,6 +774,146 @@ Private Function FormSource() As String
     s = s & "    ShowHint ""クリップボードにコピーできませんでした："" & Err.Description" & vbCrLf
     s = s & "End Sub" & vbCrLf
     s = s & "" & vbCrLf
+    s = s & "Private Function TransferValue(ByVal fieldName As String) As String" & vbCrLf
+    s = s & "    Dim col As Long, rowData As Variant" & vbCrLf
+    s = s & "    If mRows Is Nothing Then Exit Function" & vbCrLf
+    s = s & "    col = FindPreset(Array(fieldName))" & vbCrLf
+    s = s & "    If col = 0 Then Exit Function" & vbCrLf
+    s = s & "    rowData = mRows(1)" & vbCrLf
+    s = s & "    TransferValue = ClipField(rowData, col)" & vbCrLf
+    s = s & "End Function" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Private Function TransferState(ByVal mapping As Variant) As String" & vbCrLf
+    s = s & "    Dim fieldName As String, value As String, other As Variant" & vbCrLf
+    s = s & "    Dim target As Excel.Range" & vbCrLf
+    s = s & "    fieldName = CStr(mapping(0))" & vbCrLf
+    s = s & "    If mRows Is Nothing Or FindPreset(Array(fieldName)) = 0 Then" & vbCrLf
+    s = s & "        TransferState = ""未取込・重複""" & vbCrLf
+    s = s & "        Exit Function" & vbCrLf
+    s = s & "    End If" & vbCrLf
+    s = s & "    value = TransferValue(fieldName)" & vbCrLf
+    s = s & "    If Len(Trim$(value)) = 0 Then" & vbCrLf
+    s = s & "        TransferState = ""空欄""" & vbCrLf
+    s = s & "        Exit Function" & vbCrLf
+    s = s & "    End If" & vbCrLf
+    s = s & "    Set target = ClipTransferTarget(mapping)" & vbCrLf
+    s = s & "    If target Is Nothing Then" & vbCrLf
+    s = s & "        TransferState = ""転記先未開""" & vbCrLf
+    s = s & "        Exit Function" & vbCrLf
+    s = s & "    End If" & vbCrLf
+    s = s & "    If Not ClipCanWriteCell(target) Then" & vbCrLf
+    s = s & "        TransferState = ""転記不可""" & vbCrLf
+    s = s & "        Exit Function" & vbCrLf
+    s = s & "    End If" & vbCrLf
+    s = s & "    For Each other In mTransfers" & vbCrLf
+    s = s & "        If StrComp(Trim$(value), CStr(other(0)), vbBinaryCompare) = 0 Then" & vbCrLf
+    s = s & "            TransferState = ""要確認""" & vbCrLf
+    s = s & "            Exit Function" & vbCrLf
+    s = s & "        End If" & vbCrLf
+    s = s & "    Next other" & vbCrLf
+    s = s & "    If ClipPossibleHeading(fieldName, value) Then" & vbCrLf
+    s = s & "        TransferState = ""要確認""" & vbCrLf
+    s = s & "    Else" & vbCrLf
+    s = s & "        TransferState = ""転記可""" & vbCrLf
+    s = s & "    End If" & vbCrLf
+    s = s & "End Function" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Private Sub RefreshTransferList()" & vbCrLf
+    s = s & "    Dim i As Long, mapping As Variant, state As String" & vbCrLf
+    s = s & "    cboTransferItem.Clear" & vbCrLf
+    s = s & "    lstTransfer.Clear" & vbCrLf
+    s = s & "    Set mTransfers = ClipReadTransfers()" & vbCrLf
+    s = s & "    If Not mRows Is Nothing Then" & vbCrLf
+    s = s & "        For i = 1 To mWidth" & vbCrLf
+    s = s & "            If FindPreset(Array(CStr(mHeadings(i)))) = i Then cboTransferItem.AddItem CStr(mHeadings(i))" & vbCrLf
+    s = s & "        Next i" & vbCrLf
+    s = s & "    End If" & vbCrLf
+    s = s & "    For Each mapping In mTransfers" & vbCrLf
+    s = s & "        state = TransferState(mapping)" & vbCrLf
+    s = s & "        lstTransfer.AddItem CStr(mapping(0))" & vbCrLf
+    s = s & "        i = lstTransfer.ListCount - 1" & vbCrLf
+    s = s & "        lstTransfer.List(i, 1) = ClipDisplay(TransferValue(CStr(mapping(0))))" & vbCrLf
+    s = s & "        lstTransfer.List(i, 2) = CStr(mapping(1)) & "" | "" & CStr(mapping(2)) & ""!"" & CStr(mapping(3))" & vbCrLf
+    s = s & "        lstTransfer.List(i, 3) = state" & vbCrLf
+    s = s & "        lstTransfer.Selected(i) = (state = ""転記可"")" & vbCrLf
+    s = s & "    Next mapping" & vbCrLf
+    s = s & "End Sub" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Private Sub btnSelectCell_Click()" & vbCrLf
+    s = s & "    Dim selectedCell As Excel.Range, key As String" & vbCrLf
+    s = s & "    If cboTransferItem.ListIndex < 0 Then" & vbCrLf
+    s = s & "        ShowHint ""先に転記したい項目名を選んでください。""" & vbCrLf
+    s = s & "        Exit Sub" & vbCrLf
+    s = s & "    End If" & vbCrLf
+    s = s & "    key = CStr(cboTransferItem.Value)" & vbCrLf
+    s = s & "    Me.Hide" & vbCrLf
+    s = s & "    On Error Resume Next" & vbCrLf
+    s = s & "    Set selectedCell = Application.InputBox(""転記先のExcelセルを1つ選択してOKを押してください。"", ""転記先の選択"", Type:=8)" & vbCrLf
+    s = s & "    On Error GoTo Failed" & vbCrLf
+    s = s & "    Me.Show vbModeless" & vbCrLf
+    s = s & "    If selectedCell Is Nothing Then" & vbCrLf
+    s = s & "        ShowHint ""選択を取り消しました。""" & vbCrLf
+    s = s & "        Exit Sub" & vbCrLf
+    s = s & "    End If" & vbCrLf
+    s = s & "    ClipRegisterTransfer key, selectedCell" & vbCrLf
+    s = s & "    RefreshTransferList" & vbCrLf
+    s = s & "    ShowHint ""登録しました。次回からは同じセルへ転記できます。""" & vbCrLf
+    s = s & "    Exit Sub" & vbCrLf
+    s = s & "Failed:" & vbCrLf
+    s = s & "    ShowHint ""登録できません："" & Err.Description" & vbCrLf
+    s = s & "End Sub" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Private Sub btnRemoveTransfer_Click()" & vbCrLf
+    s = s & "    Dim i As Long, count As Long" & vbCrLf
+    s = s & "    For i = lstTransfer.ListCount - 1 To 0 Step -1" & vbCrLf
+    s = s & "        If lstTransfer.Selected(i) Then count = count + 1" & vbCrLf
+    s = s & "    Next i" & vbCrLf
+    s = s & "    If count = 0 Then" & vbCrLf
+    s = s & "        ShowHint ""削除する設定を一覧から選択してください。""" & vbCrLf
+    s = s & "        Exit Sub" & vbCrLf
+    s = s & "    End If" & vbCrLf
+    s = s & "    If MsgBox(count & ""件の転記設定を削除しますか？"", vbYesNo + vbQuestion) <> vbYes Then Exit Sub" & vbCrLf
+    s = s & "    On Error GoTo Failed" & vbCrLf
+    s = s & "    For i = lstTransfer.ListCount - 1 To 0 Step -1" & vbCrLf
+    s = s & "        If lstTransfer.Selected(i) Then ClipDeleteTransfer i + 1" & vbCrLf
+    s = s & "    Next i" & vbCrLf
+    s = s & "    ThisWorkbook.Save" & vbCrLf
+    s = s & "    RefreshTransferList" & vbCrLf
+    s = s & "    ShowHint ""転記設定を削除しました。""" & vbCrLf
+    s = s & "    Exit Sub" & vbCrLf
+    s = s & "Failed:" & vbCrLf
+    s = s & "    ShowHint ""削除できません："" & Err.Description" & vbCrLf
+    s = s & "End Sub" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Private Sub btnTransferRefresh_Click()" & vbCrLf
+    s = s & "    RefreshTransferList" & vbCrLf
+    s = s & "    ShowHint ""転記先を確認しました。""" & vbCrLf
+    s = s & "End Sub" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Private Sub btnTransfer_Click()" & vbCrLf
+    s = s & "    Dim i As Long, count As Long, skipped As Long, mapping As Variant, state As String" & vbCrLf
+    s = s & "    For i = 0 To lstTransfer.ListCount - 1" & vbCrLf
+    s = s & "        If lstTransfer.Selected(i) Then" & vbCrLf
+    s = s & "            mapping = mTransfers(i + 1)" & vbCrLf
+    s = s & "            state = TransferState(mapping)" & vbCrLf
+    s = s & "            If state = ""転記可"" Or (state = ""要確認"" And lstTransfer.List(i, 3) = ""要確認"") Then" & vbCrLf
+    s = s & "                If ClipWriteTransfer(mapping, TransferValue(CStr(mapping(0)))) Then" & vbCrLf
+    s = s & "                    count = count + 1" & vbCrLf
+    s = s & "                    lstTransfer.List(i, 3) = ""転記済み""" & vbCrLf
+    s = s & "                    lstTransfer.Selected(i) = False" & vbCrLf
+    s = s & "                Else" & vbCrLf
+    s = s & "                    skipped = skipped + 1" & vbCrLf
+    s = s & "                    lstTransfer.List(i, 3) = ""転記失敗""" & vbCrLf
+    s = s & "                End If" & vbCrLf
+    s = s & "            Else" & vbCrLf
+    s = s & "                skipped = skipped + 1" & vbCrLf
+    s = s & "                lstTransfer.List(i, 3) = state" & vbCrLf
+    s = s & "            End If" & vbCrLf
+    s = s & "        End If" & vbCrLf
+    s = s & "    Next i" & vbCrLf
+    s = s & "    ShowHint count & ""件転記しました。未転記："" & skipped & ""件。対象ブックは必要に応じて保存してください。""" & vbCrLf
+    s = s & "End Sub" & vbCrLf
+    s = s & "" & vbCrLf
     s = s & "Private Sub ShowHint(ByVal message As String)" & vbCrLf
     s = s & "    lblStatus.Caption = message" & vbCrLf
     s = s & "End Sub" & vbCrLf
@@ -839,6 +1076,120 @@ Private Function EngineSource() As String
     s = s & "        item.Value = value" & vbCrLf
     s = s & "    End If" & vbCrLf
     s = s & "End Sub" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "' 転記先設定のみを専用シートに保存する。取込値は保存しない。" & vbCrLf
+    s = s & "Private Function ClipTransferSheet(Optional ByVal createSheet As Boolean = False) As Excel.Worksheet" & vbCrLf
+    s = s & "    Dim ws As Excel.Worksheet" & vbCrLf
+    s = s & "    On Error Resume Next" & vbCrLf
+    s = s & "    Set ws = ThisWorkbook.Worksheets(""ClipTransferSettings"")" & vbCrLf
+    s = s & "    On Error GoTo 0" & vbCrLf
+    s = s & "    If ws Is Nothing Then" & vbCrLf
+    s = s & "        If Not createSheet Then Exit Function" & vbCrLf
+    s = s & "        Set ws = ThisWorkbook.Worksheets.Add(After:=ThisWorkbook.Worksheets(ThisWorkbook.Worksheets.Count))" & vbCrLf
+    s = s & "        ws.Name = ""ClipTransferSettings""" & vbCrLf
+    s = s & "        ws.Columns(""A:D"").NumberFormat = ""@""" & vbCrLf
+    s = s & "        ws.Cells(1, 1).Value2 = ""ClipboardBoxTransferV1""" & vbCrLf
+    s = s & "        ws.Cells(2, 1).Value2 = ""Field""" & vbCrLf
+    s = s & "        ws.Cells(2, 2).Value2 = ""Workbook""" & vbCrLf
+    s = s & "        ws.Cells(2, 3).Value2 = ""Worksheet""" & vbCrLf
+    s = s & "        ws.Cells(2, 4).Value2 = ""Cell""" & vbCrLf
+    s = s & "        ws.Visible = xlSheetVeryHidden" & vbCrLf
+    s = s & "    ElseIf CStr(ws.Cells(1, 1).Value2) <> ""ClipboardBoxTransferV1"" Then" & vbCrLf
+    s = s & "        Err.Raise 5, , ""転記設定シート名が重複しています。""" & vbCrLf
+    s = s & "    End If" & vbCrLf
+    s = s & "    Set ClipTransferSheet = ws" & vbCrLf
+    s = s & "End Function" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Public Function ClipReadTransfers() As Collection" & vbCrLf
+    s = s & "    Dim result As New Collection, ws As Excel.Worksheet, i As Long, lastRow As Long" & vbCrLf
+    s = s & "    Set ws = ClipTransferSheet()" & vbCrLf
+    s = s & "    If Not ws Is Nothing Then" & vbCrLf
+    s = s & "        lastRow = ws.Cells(ws.Rows.Count, 1).End(xlUp).Row" & vbCrLf
+    s = s & "        For i = 3 To lastRow" & vbCrLf
+    s = s & "            result.Add Array(CStr(ws.Cells(i, 1).Value2), CStr(ws.Cells(i, 2).Value2), CStr(ws.Cells(i, 3).Value2), CStr(ws.Cells(i, 4).Value2))" & vbCrLf
+    s = s & "        Next i" & vbCrLf
+    s = s & "    End If" & vbCrLf
+    s = s & "    Set ClipReadTransfers = result" & vbCrLf
+    s = s & "End Function" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Public Sub ClipRegisterTransfer(ByVal fieldName As String, ByVal target As Excel.Range)" & vbCrLf
+    s = s & "    Dim ws As Excel.Worksheet, i As Long, lastRow As Long, wb As Excel.Workbook" & vbCrLf
+    s = s & "    If Len(fieldName) = 0 Then Err.Raise 5, , ""項目名が未選択です。""" & vbCrLf
+    s = s & "    If target.Areas.Count <> 1 Then Err.Raise 5, , ""セルを1つ選択してください。""" & vbCrLf
+    s = s & "    If target.CountLarge <> 1 Then" & vbCrLf
+    s = s & "        If Not target.Cells(1, 1).MergeCells Then Err.Raise 5, , ""セルを1つ選択してください。""" & vbCrLf
+    s = s & "        If target.Address <> target.Cells(1, 1).MergeArea.Address Then Err.Raise 5, , ""セルを1つ選択してください。""" & vbCrLf
+    s = s & "    End If" & vbCrLf
+    s = s & "    If target.Cells(1, 1).MergeCells Then Set target = target.Cells(1, 1).MergeArea.Cells(1, 1)" & vbCrLf
+    s = s & "    Set wb = target.Worksheet.Parent" & vbCrLf
+    s = s & "    If wb Is ThisWorkbook Then Err.Raise 5, , ""専用ブック以外のセルを選んでください。""" & vbCrLf
+    s = s & "    If Len(wb.Path) = 0 Then Err.Raise 5, , ""転記先を保存してから選んでください。""" & vbCrLf
+    s = s & "    Set ws = ClipTransferSheet(True)" & vbCrLf
+    s = s & "    lastRow = ws.Cells(ws.Rows.Count, 1).End(xlUp).Row" & vbCrLf
+    s = s & "    For i = 3 To lastRow" & vbCrLf
+    s = s & "        If StrComp(CStr(ws.Cells(i, 2).Value2), wb.FullName, vbTextCompare) = 0 And _" & vbCrLf
+    s = s & "            StrComp(CStr(ws.Cells(i, 3).Value2), target.Worksheet.Name, vbTextCompare) = 0 And _" & vbCrLf
+    s = s & "            StrComp(CStr(ws.Cells(i, 4).Value2), target.Address, vbTextCompare) = 0 Then Exit For" & vbCrLf
+    s = s & "    Next i" & vbCrLf
+    s = s & "    ws.Cells(i, 1).Value2 = fieldName" & vbCrLf
+    s = s & "    ws.Cells(i, 2).Value2 = wb.FullName" & vbCrLf
+    s = s & "    ws.Cells(i, 3).Value2 = target.Worksheet.Name" & vbCrLf
+    s = s & "    ws.Cells(i, 4).Value2 = target.Address" & vbCrLf
+    s = s & "    ThisWorkbook.Save" & vbCrLf
+    s = s & "End Sub" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Public Sub ClipDeleteTransfer(ByVal position As Long)" & vbCrLf
+    s = s & "    Dim ws As Excel.Worksheet" & vbCrLf
+    s = s & "    Set ws = ClipTransferSheet()" & vbCrLf
+    s = s & "    If ws Is Nothing Then Exit Sub" & vbCrLf
+    s = s & "    If position < 1 Or position + 2 > ws.Cells(ws.Rows.Count, 1).End(xlUp).Row Then Exit Sub" & vbCrLf
+    s = s & "    ws.Rows(position + 2).Delete" & vbCrLf
+    s = s & "End Sub" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Public Function ClipTransferTarget(ByVal mapping As Variant) As Excel.Range" & vbCrLf
+    s = s & "    Dim wb As Excel.Workbook, target As Excel.Range" & vbCrLf
+    s = s & "    On Error GoTo NotFound" & vbCrLf
+    s = s & "    For Each wb In Application.Workbooks" & vbCrLf
+    s = s & "        If StrComp(wb.FullName, CStr(mapping(1)), vbTextCompare) = 0 Then" & vbCrLf
+    s = s & "            Set target = wb.Worksheets(CStr(mapping(2))).Range(CStr(mapping(3)))" & vbCrLf
+    s = s & "            If target.CountLarge = 1 Then Set ClipTransferTarget = target" & vbCrLf
+    s = s & "            Exit Function" & vbCrLf
+    s = s & "        End If" & vbCrLf
+    s = s & "    Next wb" & vbCrLf
+    s = s & "NotFound:" & vbCrLf
+    s = s & "End Function" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Public Function ClipCanWriteCell(ByVal target As Excel.Range) As Boolean" & vbCrLf
+    s = s & "    On Error GoTo NotAllowed" & vbCrLf
+    s = s & "    If target.Worksheet.Parent.ReadOnly Then Exit Function" & vbCrLf
+    s = s & "    If target.Worksheet.ProtectContents And target.Locked Then Exit Function" & vbCrLf
+    s = s & "    If target.HasFormula Then Exit Function" & vbCrLf
+    s = s & "    ClipCanWriteCell = True" & vbCrLf
+    s = s & "NotAllowed:" & vbCrLf
+    s = s & "End Function" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Public Function ClipPossibleHeading(ByVal fieldName As String, ByVal value As String) As Boolean" & vbCrLf
+    s = s & "    Dim clean As String" & vbCrLf
+    s = s & "    clean = Trim$(value)" & vbCrLf
+    s = s & "    If Right$(clean, 2) = ""情報"" Or Right$(clean, 2) = ""一覧"" Then" & vbCrLf
+    s = s & "        ClipPossibleHeading = True" & vbCrLf
+    s = s & "        Exit Function" & vbCrLf
+    s = s & "    End If" & vbCrLf
+    s = s & "    If InStr(fieldName, ""電話"") > 0 And Not clean Like ""*[0-9０-９]*"" Then ClipPossibleHeading = True" & vbCrLf
+    s = s & "End Function" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Public Function ClipWriteTransfer(ByVal mapping As Variant, ByVal value As String) As Boolean" & vbCrLf
+    s = s & "    Dim target As Excel.Range" & vbCrLf
+    s = s & "    If Len(Trim$(value)) = 0 Then Exit Function" & vbCrLf
+    s = s & "    Set target = ClipTransferTarget(mapping)" & vbCrLf
+    s = s & "    If target Is Nothing Then Exit Function" & vbCrLf
+    s = s & "    If Not ClipCanWriteCell(target) Then Exit Function" & vbCrLf
+    s = s & "    On Error GoTo Failed" & vbCrLf
+    s = s & "    ' 文字列として入力（ゼロや長い番号を保持し、数式化しない）。" & vbCrLf
+    s = s & "    target.Value2 = ""'"" & value" & vbCrLf
+    s = s & "    ClipWriteTransfer = (Not target.HasFormula And CStr(target.Value2) = value)" & vbCrLf
+    s = s & "Failed:" & vbCrLf
+    s = s & "End Function" & vbCrLf
     s = s & "" & vbCrLf
     s = s & "Public Sub OpenClipboardBox()" & vbCrLf
     s = s & "    ClipboardBoxForm.Show vbModeless" & vbCrLf
