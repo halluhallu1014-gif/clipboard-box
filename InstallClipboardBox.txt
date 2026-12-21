@@ -30,6 +30,7 @@ Public Sub InstallClipboardBox()
     BuildBoxControls page.Designer
     BuildTransferControls page.Designer
     BuildMoveControls page.Designer
+    BuildPresetPreviews page.Designer
     ReplaceCode page.CodeModule, FormSource()
     Set engine = project.VBComponents.Add(1)
     engine.Name = "ClipboardBoxEngine"
@@ -89,6 +90,7 @@ Private Function ApplyClipboardUpgrade() As Boolean
     End If
     If tabControl.Tabs.Count = 2 Then BuildTransferControls page.Designer
     BuildMoveControls page.Designer
+    BuildPresetPreviews page.Designer
     page.Properties("Height").Value = 567
     ReplaceCode engine.CodeModule, EngineSource()
     ReplaceCode page.CodeModule, FormSource()
@@ -206,6 +208,45 @@ Private Sub BuildMoveControls(ByVal designer As Object)
     c.TextAlign = 2
     Set c = MakeControl(designer, "CommandButton", "btnAlign", "重ね直す", Array(590, 7, 137, 27))
 End Sub
+Private Sub BuildPresetPreviews(ByVal designer As Object)
+    Dim slot As Long, picker As Object, preview As Object, fixedButton As Object, originalButton As Object
+    Dim fields As Object
+    Set fields = designer.Controls("lstFields")
+    On Error Resume Next
+    Set fixedButton = designer.Controls("btnPreset9")
+    On Error GoTo 0
+    If fixedButton Is Nothing Then
+        Set picker = MakeControl(designer, "ComboBox", "cboPreset9", "", Array(282, fields.Top, 215, 21))
+        picker.Style = 2
+        Set originalButton = MakeControl(designer, "CommandButton", "btnNumberOriginal", "共通番号（元の値）", _
+            Array(282, fields.Top + 23, 215, 26))
+        Set fixedButton = MakeControl(designer, "CommandButton", "btnPreset9", "共通番号（13桁のみ）", _
+            Array(512, fields.Top + 23, 215, 26))
+        Set preview = MakeControl(designer, "Label", "lblNumberOriginal", "", Array(282, fields.Top, 215, 21))
+        preview.BackColor = RGB(238, 245, 240)
+        preview.ForeColor = RGB(18, 65, 48)
+        preview.TextAlign = 2
+        preview.Visible = False
+    End If
+    For slot = 1 To 9
+        Set picker = designer.Controls("cboPreset" & slot)
+        Set preview = Nothing
+        On Error Resume Next
+        Set preview = designer.Controls("lblPresetValue" & slot)
+        On Error GoTo 0
+        If preview Is Nothing Then
+            Set preview = MakeControl(designer, "Label", "lblPresetValue" & slot, "", _
+                Array(picker.Left, picker.Top, picker.Width, picker.Height))
+            preview.BackColor = RGB(238, 245, 240)
+            preview.ForeColor = RGB(18, 65, 48)
+            preview.WordWrap = False
+            preview.Font.Size = 9
+            preview.TextAlign = 2
+            preview.Visible = False
+            If slot = 9 Then preview.Left = 512
+        End If
+    Next slot
+End Sub
 Private Function MakeControl(ByVal designer As Object, ByVal kind As String, ByVal entry As String, ByVal label As String, ByVal bounds As Variant) As Object
     Dim c As Object
     Set c = designer.Controls.Add("Forms." & kind & ".1", entry, True)
@@ -225,6 +266,13 @@ Private Function MakeControl(ByVal designer As Object, ByVal kind As String, ByV
 End Function
 
 Private Function FormSource() As String
+    FormSource = FormSource & FormSourcePart0()
+    FormSource = FormSource & FormSourcePart1()
+    FormSource = FormSource & FormSourcePart2()
+    FormSource = FormSource & FormTailSource()
+End Function
+
+Private Function FormSourcePart0() As String
     Dim s As String
     s = s & "Option Explicit" & vbCrLf
     s = s & "Private WithEvents mApp As Excel.Application" & vbCrLf
@@ -235,7 +283,7 @@ Private Function FormSource() As String
     s = s & "Private mStartX As Single" & vbCrLf
     s = s & "Private mStartY As Single" & vbCrLf
     s = s & "Private mOldBounds As Variant" & vbCrLf
-    s = s & "Private Const PRESET_COUNT As Long = 8" & vbCrLf
+    s = s & "Private Const PRESET_COUNT As Long = 9" & vbCrLf
     s = s & "Private mTransferMode As Boolean" & vbCrLf
     s = s & "Private mTransfers As Collection" & vbCrLf
     s = s & "Private mPairText As String" & vbCrLf
@@ -249,6 +297,7 @@ Private Function FormSource() As String
     s = s & "Private mIsPaired As Boolean" & vbCrLf
     s = s & "Private mPresetKeys(1 To PRESET_COUNT) As String" & vbCrLf
     s = s & "Private mPresetChanged(1 To PRESET_COUNT) As Boolean" & vbCrLf
+    s = s & "Private mEditingPresets As Boolean" & vbCrLf
     s = s & "" & vbCrLf
     s = s & "Private Sub UserForm_Initialize()" & vbCrLf
     s = s & "    Dim p As Object" & vbCrLf
@@ -293,14 +342,18 @@ Private Function FormSource() As String
     s = s & "    lblPresetTitle.Visible = isPreset" & vbCrLf
     s = s & "    lblPresetHelp.Visible = isPreset" & vbCrLf
     s = s & "    lblDivider.Visible = isPreset" & vbCrLf
-    s = s & "    btnPresetSave.Visible = isPreset" & vbCrLf
-    s = s & "    btnPresetReset.Visible = isPreset" & vbCrLf
+    s = s & "    RefreshPresetVisibility" & vbCrLf
     s = s & "    btnSaveGroup.Visible = isPreset" & vbCrLf
     s = s & "    btnGroup.Visible = isPreset" & vbCrLf
     s = s & "    For i = 1 To PRESET_COUNT" & vbCrLf
-    s = s & "        PresetCombo(i).Visible = isPreset" & vbCrLf
     s = s & "        PresetButton(i).Visible = isPreset" & vbCrLf
     s = s & "    Next i" & vbCrLf
+    s = s & "    lstFields.Top = lblFields.Top + 28" & vbCrLf
+    s = s & "    lstFields.Height = 224" & vbCrLf
+    s = s & "    If isPreset Then" & vbCrLf
+    s = s & "        lstFields.Top = lstFields.Top + 57" & vbCrLf
+    s = s & "        lstFields.Height = lstFields.Height - 57" & vbCrLf
+    s = s & "    End If" & vbCrLf
     s = s & "    lblFields.Visible = Not mTransferMode" & vbCrLf
     s = s & "    lstFields.Visible = Not mTransferMode" & vbCrLf
     s = s & "    chkMulti.Visible = Not mTransferMode" & vbCrLf
@@ -341,6 +394,11 @@ Private Function FormSource() As String
     s = s & "Private Sub btnImportFree_Click()" & vbCrLf
     s = s & "    ImportClipboard" & vbCrLf
     s = s & "End Sub" & vbCrLf
+    FormSourcePart0 = s
+End Function
+
+Private Function FormSourcePart1() As String
+    Dim s As String
     s = s & "" & vbCrLf
     s = s & "Private Sub ImportClipboard()" & vbCrLf
     s = s & "    Dim clip As MSForms.DataObject, s As String" & vbCrLf
@@ -378,7 +436,7 @@ Private Function FormSource() As String
     s = s & "    If mIsPaired Then" & vbCrLf
     s = s & "        txtInput.Text = ""基本情報"" & vbCrLf & ""氏名"" & vbCrLf & ""山田 太郎"" & vbCrLf & _" & vbCrLf
     s = s & "            ""住所"" & vbCrLf & ""静岡市サンプル町1"" & vbCrLf & ""管理情報"" & vbCrLf & _" & vbCrLf
-    s = s & "            ""共通番号"" & vbCrLf & ""00012345"" & vbCrLf & ""署名"" & vbCrLf & ""見本署"" & vbCrLf & _" & vbCrLf
+    s = s & "            ""共通番号"" & vbCrLf & ""0-1234-5678-9012-00007"" & vbCrLf & ""署名"" & vbCrLf & ""見本署"" & vbCrLf & _" & vbCrLf
     s = s & "            ""処理情報"" & vbCrLf & ""備考"" & vbCrLf & ""確認中"" & vbCrLf & ""電話番号"" & vbCrLf" & vbCrLf
     s = s & "    Else" & vbCrLf
     s = s & "        txtInput.Text = ""東京"" & vbTab & ""001"" & vbTab & ""大阪"" & vbCrLf & _" & vbCrLf
@@ -392,6 +450,7 @@ Private Function FormSource() As String
     s = s & "    Dim i As Long" & vbCrLf
     s = s & "    mBusy = True" & vbCrLf
     s = s & "    Set mRows = Nothing" & vbCrLf
+    s = s & "    mEditingPresets = False" & vbCrLf
     s = s & "    mHeadings = Empty" & vbCrLf
     s = s & "    mWidth = 0" & vbCrLf
     s = s & "    For i = 1 To PRESET_COUNT" & vbCrLf
@@ -403,9 +462,10 @@ Private Function FormSource() As String
     s = s & "    lstTransfer.Clear" & vbCrLf
     s = s & "    For i = 1 To PRESET_COUNT" & vbCrLf
     s = s & "        PresetCombo(i).Clear" & vbCrLf
-    s = s & "        PresetButton(i).Caption = ""未設定""" & vbCrLf
-    s = s & "        PresetButton(i).Enabled = False" & vbCrLf
+    s = s & "        mPresetChanged(i) = False" & vbCrLf
+    s = s & "        RefreshPreset i" & vbCrLf
     s = s & "    Next i" & vbCrLf
+    s = s & "    RefreshPresetVisibility" & vbCrLf
     s = s & "    mBusy = False" & vbCrLf
     s = s & "End Sub" & vbCrLf
     s = s & "" & vbCrLf
@@ -440,7 +500,10 @@ Private Function FormSource() As String
     s = s & "    Next entry" & vbCrLf
     s = s & "    Set mRows = New Collection" & vbCrLf
     s = s & "    mRows.Add values" & vbCrLf
-    s = s & "    If mIsPaired And Not mTransferMode Then FillPresets" & vbCrLf
+    s = s & "    If mIsPaired And Not mTransferMode Then" & vbCrLf
+    s = s & "        FillPresets" & vbCrLf
+    s = s & "        RefreshPresetVisibility" & vbCrLf
+    s = s & "    End If" & vbCrLf
     s = s & "    mBusy = True" & vbCrLf
     s = s & "    cboRecord.AddItem ""取込結果："" & mWidth & ""項目""" & vbCrLf
     s = s & "    cboRecord.ListIndex = 0" & vbCrLf
@@ -452,10 +515,15 @@ Private Function FormSource() As String
     s = s & "    End If" & vbCrLf
     s = s & "    DisplayRecord" & vbCrLf
     s = s & "    If mIsPaired Then" & vbCrLf
-    s = s & "        ShowHint ""必要な項目名を定型欄で選び「定型を保存」。ボタンで直後の値をコピーします。""" & vbCrLf
+    s = s & "        ShowHint ""表示された値を、その下のボタンでコピーできます。""" & vbCrLf
     s = s & "    Else" & vbCrLf
     s = s & "        ShowHint mWidth & ""項目を取込。クリックするとコピーできます。""" & vbCrLf
     s = s & "    End If" & vbCrLf
+    FormSourcePart1 = s
+End Function
+
+Private Function FormSourcePart2() As String
+    Dim s As String
     s = s & "    Exit Sub" & vbCrLf
     s = s & "Failed:" & vbCrLf
     s = s & "    errorText = Err.Description" & vbCrLf
@@ -496,6 +564,20 @@ Private Function FormSource() As String
     s = s & "    mBusy = False" & vbCrLf
     s = s & "End Sub" & vbCrLf
     s = s & "" & vbCrLf
+    FormSourcePart2 = s
+End Function
+
+Private Function FormTailSource() As String
+    FormTailSource = FormTailSource & FormTailSourcePart0()
+    FormTailSource = FormTailSource & FormTailSourcePart1()
+    FormTailSource = FormTailSource & FormTailSourcePart2()
+    FormTailSource = FormTailSource & FormTailSourcePart3()
+    FormTailSource = FormTailSource & FormTailSourcePart4()
+    FormTailSource = FormTailSource & FormTailSourcePart5()
+End Function
+
+Private Function FormTailSourcePart0() As String
+    Dim s As String
     s = s & "Private Sub btnPreset1_Click()" & vbCrLf
     s = s & "    CopyFixed 1" & vbCrLf
     s = s & "End Sub" & vbCrLf
@@ -548,8 +630,9 @@ Private Function FormSource() As String
     s = s & "End Sub" & vbCrLf
     s = s & "" & vbCrLf
     s = s & "Private Sub FillPresets()" & vbCrLf
-    s = s & "    Dim slot As Long, col As Long, key As String" & vbCrLf
+    s = s & "    Dim slot As Long, col As Long, key As String, rowData As Variant" & vbCrLf
     s = s & "    Dim cbo As MSForms.ComboBox" & vbCrLf
+    s = s & "    rowData = mRows(1)" & vbCrLf
     s = s & "    mBusy = True" & vbCrLf
     s = s & "    For slot = 1 To PRESET_COUNT" & vbCrLf
     s = s & "        Set cbo = PresetCombo(slot)" & vbCrLf
@@ -560,7 +643,6 @@ Private Function FormSource() As String
     s = s & "        Next col" & vbCrLf
     s = s & "        mPresetChanged(slot) = False" & vbCrLf
     s = s & "        key = mPresetKeys(slot)" & vbCrLf
-    s = s & "        If Not mIsPaired Then key = ""N:""" & vbCrLf
     s = s & "        Select Case Left$(key, 2)" & vbCrLf
     s = s & "            Case ""H:""" & vbCrLf
     s = s & "                mFixed(slot) = FindPreset(Array(Mid$(key, 3)))" & vbCrLf
@@ -575,14 +657,78 @@ Private Function FormSource() As String
     s = s & "    mBusy = False" & vbCrLf
     s = s & "End Sub" & vbCrLf
     s = s & "" & vbCrLf
+    s = s & "Private Sub RefreshPresetVisibility()" & vbCrLf
+    s = s & "    Dim slot As Long, isPreset As Boolean" & vbCrLf
+    s = s & "    isPreset = mIsPaired And Not mTransferMode" & vbCrLf
+    s = s & "    btnPresetSave.Visible = isPreset" & vbCrLf
+    s = s & "    btnPresetSave.Enabled = Not mRows Is Nothing" & vbCrLf
+    s = s & "    btnPresetReset.Visible = isPreset And mEditingPresets" & vbCrLf
+    s = s & "    btnNumberOriginal.Visible = isPreset" & vbCrLf
+    s = s & "    lblNumberOriginal.Visible = isPreset And Not mEditingPresets" & vbCrLf
+    s = s & "    If mEditingPresets Then" & vbCrLf
+    s = s & "        btnPresetSave.Caption = ""定型を保存""" & vbCrLf
+    s = s & "        lblPresetHelp.Caption = ""項目を選んで保存""" & vbCrLf
+    s = s & "    Else" & vbCrLf
+    s = s & "        btnPresetSave.Caption = ""設定を変更""" & vbCrLf
+    s = s & "        lblPresetHelp.Caption = ""今回コピーする値""" & vbCrLf
+    s = s & "    End If" & vbCrLf
+    s = s & "    For slot = 1 To PRESET_COUNT" & vbCrLf
+    s = s & "        PresetCombo(slot).Visible = isPreset And mEditingPresets" & vbCrLf
+    s = s & "        Me.Controls(""lblPresetValue"" & slot).Visible = isPreset And Not mEditingPresets" & vbCrLf
+    s = s & "    Next slot" & vbCrLf
+    s = s & "End Sub" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Private Function PresetNumberBody(ByVal value As String) As String" & vbCrLf
+    s = s & "    Dim number As String" & vbCrLf
+    s = s & "    number = Trim$(value)" & vbCrLf
+    s = s & "    number = Replace(number, ChrW(&HFF0D), ""-"")" & vbCrLf
+    s = s & "    number = Replace(number, ChrW(&H2212), ""-"")" & vbCrLf
+    s = s & "    number = Replace(number, ChrW(&H2010), ""-"")" & vbCrLf
+    s = s & "    If number Like ""#-####-####-####-#####"" Then" & vbCrLf
+    s = s & "        PresetNumberBody = Replace(Left$(number, 16), ""-"", """")" & vbCrLf
+    s = s & "    End If" & vbCrLf
+    s = s & "End Function" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Private Function PresetCopyValue(ByVal slot As Long, Optional ByVal useOriginal As Boolean = False) As String" & vbCrLf
+    s = s & "    Dim rowData As Variant" & vbCrLf
+    s = s & "    If mRows Is Nothing Or mFixed(slot) = 0 Then Exit Function" & vbCrLf
+    s = s & "    rowData = mRows(1)" & vbCrLf
+    s = s & "    PresetCopyValue = ClipField(rowData, mFixed(slot))" & vbCrLf
+    s = s & "    If slot = PRESET_COUNT And Not useOriginal Then PresetCopyValue = PresetNumberBody(PresetCopyValue)" & vbCrLf
+    s = s & "End Function" & vbCrLf
+    s = s & "" & vbCrLf
     s = s & "Private Sub RefreshPreset(ByVal slot As Long)" & vbCrLf
-    s = s & "    Dim c As Long" & vbCrLf
+    FormTailSourcePart0 = s
+End Function
+
+Private Function FormTailSourcePart1() As String
+    Dim s As String
+    s = s & "    Dim c As Long, value As String, preview As Object" & vbCrLf
+    s = s & "    Dim savedType As String" & vbCrLf
     s = s & "    c = mFixed(slot)" & vbCrLf
-    s = s & "    PresetButton(slot).Enabled = (c > 0)" & vbCrLf
+    s = s & "    value = PresetCopyValue(slot)" & vbCrLf
+    s = s & "    Set preview = Me.Controls(""lblPresetValue"" & slot)" & vbCrLf
+    s = s & "    preview.Caption = ""値なし""" & vbCrLf
+    s = s & "    preview.ControlTipText = vbNullString" & vbCrLf
+    s = s & "    If Len(value) > 0 Then" & vbCrLf
+    s = s & "        preview.Caption = ClipDisplay(value)" & vbCrLf
+    s = s & "        preview.ControlTipText = ClipDisplay(value)" & vbCrLf
+    s = s & "    ElseIf c > 0 And (slot = PRESET_COUNT) Then" & vbCrLf
+    s = s & "        preview.Caption = ""番号の形式が異なります""" & vbCrLf
+    s = s & "    End If" & vbCrLf
+    s = s & "    PresetButton(slot).Enabled = (Len(value) > 0)" & vbCrLf
+    s = s & "    If slot = PRESET_COUNT Then" & vbCrLf
+    s = s & "        value = PresetCopyValue(slot, True)" & vbCrLf
+    s = s & "        lblNumberOriginal.Caption = ""値なし""" & vbCrLf
+    s = s & "        If Len(value) > 0 Then lblNumberOriginal.Caption = ClipDisplay(value)" & vbCrLf
+    s = s & "        btnNumberOriginal.Enabled = (Len(value) > 0)" & vbCrLf
+    s = s & "        Exit Sub" & vbCrLf
+    s = s & "    End If" & vbCrLf
+    s = s & "    savedType = Left$(mPresetKeys(slot), 2)" & vbCrLf
     s = s & "    If c > 0 Then" & vbCrLf
     s = s & "        PresetButton(slot).Caption = ColumnLabel(c)" & vbCrLf
     s = s & "    Else" & vbCrLf
-    s = s & "        If Not mPresetChanged(slot) And Left$(mPresetKeys(slot), 2) = ""H:"" Then" & vbCrLf
+    s = s & "        If Not mPresetChanged(slot) And savedType = ""H:"" Then" & vbCrLf
     s = s & "            PresetButton(slot).Caption = Mid$(mPresetKeys(slot), 3) & ""（なし）""" & vbCrLf
     s = s & "        Else" & vbCrLf
     s = s & "            PresetButton(slot).Caption = ""未設定""" & vbCrLf
@@ -591,7 +737,7 @@ Private Function FormSource() As String
     s = s & "End Sub" & vbCrLf
     s = s & "" & vbCrLf
     s = s & "Private Sub ChangePreset(ByVal slot As Long)" & vbCrLf
-    s = s & "    If mBusy Then Exit Sub" & vbCrLf
+    s = s & "    If mBusy Or Not mEditingPresets Then Exit Sub" & vbCrLf
     s = s & "    If mRows Is Nothing Then Exit Sub" & vbCrLf
     s = s & "    If PresetCombo(slot).ListIndex < 0 Then Exit Sub" & vbCrLf
     s = s & "    mFixed(slot) = PresetCombo(slot).ListIndex" & vbCrLf
@@ -626,9 +772,27 @@ Private Function FormSource() As String
     s = s & "    ChangePreset 8" & vbCrLf
     s = s & "End Sub" & vbCrLf
     s = s & "" & vbCrLf
+    s = s & "Private Sub btnNumberOriginal_Click()" & vbCrLf
+    s = s & "    CopyText PresetCopyValue(PRESET_COUNT, True)" & vbCrLf
+    s = s & "End Sub" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Private Sub btnPreset9_Click()" & vbCrLf
+    s = s & "    CopyFixed 9" & vbCrLf
+    s = s & "End Sub" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Private Sub cboPreset9_Change()" & vbCrLf
+    s = s & "    ChangePreset 9" & vbCrLf
+    s = s & "End Sub" & vbCrLf
+    s = s & "" & vbCrLf
     s = s & "Private Sub btnPresetSave_Click()" & vbCrLf
     s = s & "    Dim i As Long, col As Long, key As String, keys(1 To PRESET_COUNT) As String" & vbCrLf
     s = s & "    If mRows Is Nothing Then Exit Sub" & vbCrLf
+    s = s & "    If Not mEditingPresets Then" & vbCrLf
+    s = s & "        mEditingPresets = True" & vbCrLf
+    s = s & "        RefreshPresetVisibility" & vbCrLf
+    s = s & "        ShowHint ""定型ボタンの項目を選んで「定型を保存」を押してください。""" & vbCrLf
+    s = s & "        Exit Sub" & vbCrLf
+    s = s & "    End If" & vbCrLf
     s = s & "    If Not mIsPaired Then" & vbCrLf
     s = s & "        ShowHint ""自由取込の場合は今回だけ定型を変更できます。""" & vbCrLf
     s = s & "        Exit Sub" & vbCrLf
@@ -655,8 +819,15 @@ Private Function FormSource() As String
     s = s & "        mPresetChanged(i) = False" & vbCrLf
     s = s & "    Next i" & vbCrLf
     s = s & "    SaveBoxSettings" & vbCrLf
+    s = s & "    mEditingPresets = False" & vbCrLf
+    s = s & "    RefreshPresetVisibility" & vbCrLf
     s = s & "    ShowHint ""定型ボタンの設定を保存しました。""" & vbCrLf
     s = s & "    Exit Sub" & vbCrLf
+    FormTailSourcePart1 = s
+End Function
+
+Private Function FormTailSourcePart2() As String
+    Dim s As String
     s = s & "Failed:" & vbCrLf
     s = s & "    ShowHint ""定型設定を保存できませんでした："" & Err.Description" & vbCrLf
     s = s & "End Sub" & vbCrLf
@@ -670,6 +841,8 @@ Private Function FormSource() As String
     s = s & "    Next i" & vbCrLf
     s = s & "    SaveBoxSettings" & vbCrLf
     s = s & "    If Not mRows Is Nothing Then FillPresets" & vbCrLf
+    s = s & "    mEditingPresets = False" & vbCrLf
+    s = s & "    RefreshPresetVisibility" & vbCrLf
     s = s & "    ShowHint ""定型ボタンを初期設定に戻しました。""" & vbCrLf
     s = s & "    Exit Sub" & vbCrLf
     s = s & "Failed:" & vbCrLf
@@ -677,14 +850,7 @@ Private Function FormSource() As String
     s = s & "End Sub" & vbCrLf
     s = s & "" & vbCrLf
     s = s & "Private Sub CopyFixed(ByVal kind As Long)" & vbCrLf
-    s = s & "    Dim rowData As Variant" & vbCrLf
-    s = s & "    If mRows Is Nothing Then Exit Sub" & vbCrLf
-    s = s & "    If mFixed(kind) = 0 Then" & vbCrLf
-    s = s & "        ShowHint ""列が特定できません。全項目から選んでください。""" & vbCrLf
-    s = s & "        Exit Sub" & vbCrLf
-    s = s & "    End If" & vbCrLf
-    s = s & "    rowData = mRows(cboRecord.ListIndex + 1)" & vbCrLf
-    s = s & "    CopyText ClipField(rowData, mFixed(kind))" & vbCrLf
+    s = s & "    CopyText PresetCopyValue(kind)" & vbCrLf
     s = s & "End Sub" & vbCrLf
     s = s & "" & vbCrLf
     s = s & "Private Sub chkMulti_Click()" & vbCrLf
@@ -782,6 +948,11 @@ Private Function FormSource() As String
     s = s & "    rowData = mRows(cboRecord.ListIndex + 1)" & vbCrLf
     s = s & "    For Each key In Split(mGroup, vbTab)" & vbCrLf
     s = s & "        c = FindPreset(Array(key))" & vbCrLf
+    FormTailSourcePart2 = s
+End Function
+
+Private Function FormTailSourcePart3() As String
+    Dim s As String
     s = s & "        If c = 0 Then" & vbCrLf
     s = s & "            ShowHint ""登録した項目が見つかりません："" & key" & vbCrLf
     s = s & "            Exit Sub" & vbCrLf
@@ -902,6 +1073,11 @@ Private Function FormSource() As String
     s = s & "        If lstTransfer.Selected(i) Then count = count + 1" & vbCrLf
     s = s & "    Next i" & vbCrLf
     s = s & "    If count = 0 Then" & vbCrLf
+    FormTailSourcePart3 = s
+End Function
+
+Private Function FormTailSourcePart4() As String
+    Dim s As String
     s = s & "        ShowHint ""削除する設定を一覧から選択してください。""" & vbCrLf
     s = s & "        Exit Sub" & vbCrLf
     s = s & "    End If" & vbCrLf
@@ -1022,6 +1198,11 @@ Private Function FormSource() As String
     s = s & "" & vbCrLf
     s = s & "Private Sub mApp_WindowActivate(ByVal Wb As Workbook, ByVal Wn As Window)" & vbCrLf
     s = s & "    If mPendingBook Is Nothing Then Exit Sub" & vbCrLf
+    FormTailSourcePart4 = s
+End Function
+
+Private Function FormTailSourcePart5() As String
+    Dim s As String
     s = s & "    If Wb Is mPendingBook Then RestoreNewWindow Wn, mForceNew" & vbCrLf
     s = s & "End Sub" & vbCrLf
     s = s & "" & vbCrLf
@@ -1063,10 +1244,16 @@ Private Function FormSource() As String
     s = s & "    Me.Hide" & vbCrLf
     s = s & "    CloseClipboardBox" & vbCrLf
     s = s & "End Sub" & vbCrLf
-    FormSource = s
+    FormTailSourcePart5 = s
 End Function
 
 Private Function EngineSource() As String
+    EngineSource = EngineSource & EngineSourcePart0()
+    EngineSource = EngineSource & EngineSourcePart1()
+    EngineSource = EngineSource & EngineSourcePart2()
+End Function
+
+Private Function EngineSourcePart0() As String
     Dim s As String
     s = s & "Option Explicit" & vbCrLf
     s = s & "Private mClosingBox As Boolean" & vbCrLf
@@ -1188,6 +1375,11 @@ Private Function EngineSource() As String
     s = s & "End Function" & vbCrLf
     s = s & "" & vbCrLf
     s = s & "Public Function ClipJoin(ByVal values As Collection) As String" & vbCrLf
+    EngineSourcePart0 = s
+End Function
+
+Private Function EngineSourcePart1() As String
+    Dim s As String
     s = s & "    Dim i As Long" & vbCrLf
     s = s & "    For i = 1 To values.Count" & vbCrLf
     s = s & "        If i > 1 Then ClipJoin = ClipJoin & vbTab" & vbCrLf
@@ -1200,7 +1392,7 @@ Private Function EngineSource() As String
     s = s & "    Select Case slot" & vbCrLf
     s = s & "        Case 1: ClipDefaultPreset = Array(""氏名"", ""名前"", ""氏名法人名"", ""氏名・法人名"")" & vbCrLf
     s = s & "        Case 2: ClipDefaultPreset = Array(""住所"", ""住所・所在地"", ""住所所在地"")" & vbCrLf
-    s = s & "        Case 3: ClipDefaultPreset = Array(""共通番号"", ""共通番号-枝番"", ""共通番号－枝番"", ""共通番号枝番"", ""共通番号枝番号"")" & vbCrLf
+    s = s & "        Case 3, 9: ClipDefaultPreset = Array(""共通番号"", ""共通番号-枝番"", ""共通番号－枝番"", ""共通番号枝番"", ""共通番号枝番号"")" & vbCrLf
     s = s & "        Case Else: ClipDefaultPreset = Array()" & vbCrLf
     s = s & "    End Select" & vbCrLf
     s = s & "End Function" & vbCrLf
@@ -1308,6 +1500,11 @@ Private Function EngineSource() As String
     s = s & "" & vbCrLf
     s = s & "Public Function ClipCanWriteCell(ByVal target As Excel.Range) As Boolean" & vbCrLf
     s = s & "    On Error GoTo NotAllowed" & vbCrLf
+    EngineSourcePart1 = s
+End Function
+
+Private Function EngineSourcePart2() As String
+    Dim s As String
     s = s & "    If target.Worksheet.Parent.ReadOnly Then Exit Function" & vbCrLf
     s = s & "    If target.Worksheet.ProtectContents And target.Locked Then Exit Function" & vbCrLf
     s = s & "    If target.HasFormula Then Exit Function" & vbCrLf
@@ -1378,6 +1575,6 @@ Private Function EngineSource() As String
     s = s & "    mClosingBox = False" & vbCrLf
     s = s & "    MsgBox ""本体を閉じられませんでした："" & errorText, vbExclamation" & vbCrLf
     s = s & "End Sub" & vbCrLf
-    EngineSource = s
+    EngineSourcePart2 = s
 End Function
 
