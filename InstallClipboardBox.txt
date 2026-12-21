@@ -25,10 +25,11 @@ Public Sub InstallClipboardBox()
     page.Name = "ClipboardBoxForm"
     page.Properties("Caption").Value = "クリップボードボックス"
     page.Properties("Width").Value = 754
-    page.Properties("Height").Value = 535
+    page.Properties("Height").Value = 567
     page.Properties("BackColor").Value = RGB(247, 250, 248)
     BuildBoxControls page.Designer
     BuildTransferControls page.Designer
+    BuildMoveControls page.Designer
     ReplaceCode page.CodeModule, FormSource()
     Set engine = project.VBComponents.Add(1)
     engine.Name = "ClipboardBoxEngine"
@@ -52,11 +53,16 @@ End Sub
 
 ' 保存済みの既存コピーを更新。既存の定型設定・組合せ設定は保持する。
 Public Sub UpgradeClipboardBoxTransfer()
+    If ApplyClipboardUpgrade() Then
+        MsgBox "改良版を適用しました。保存済みです。閉じて開き直してから OpenClipboardBox を実行してください。", vbInformation
+    End If
+End Sub
+Private Function ApplyClipboardUpgrade() As Boolean
     Dim project As Object, page As Object, engine As Object, frm As Object
     Dim tabControl As Object, errorText As String
     If ThisWorkbook.Path = "" Or ThisWorkbook.FileFormat <> 52 Then
         MsgBox "保存済みの .xlsm コピーを使用してください。", vbInformation
-        Exit Sub
+        Exit Function
     End If
     On Error GoTo Failed
     Set project = ThisWorkbook.VBProject
@@ -64,33 +70,35 @@ Public Sub UpgradeClipboardBoxTransfer()
     Set engine = FindComponent(project, "ClipboardBoxEngine")
     If page Is Nothing Or engine Is Nothing Then
         MsgBox "未導入です。InstallClipboardBox を実行してください。", vbInformation
-        Exit Sub
+        Exit Function
     End If
     For Each frm In VBA.UserForms
         If TypeName(frm) = "ClipboardBoxForm" Then
             MsgBox "クリップボードボックスを閉じてから実行してください。", vbInformation
-            Exit Sub
+            Exit Function
         End If
     Next frm
     Set tabControl = page.Designer.Controls("tabsMode")
-    If tabControl.Tabs.Count <> 2 Then
-        MsgBox "今回の更新は定型・自由の2タブ版が対象です。", vbInformation
-        Exit Sub
+    If tabControl.Tabs.Count <> 2 And tabControl.Tabs.Count <> 3 Then
+        MsgBox "今回の更新は定型・自由の2タブ版またはセル転記付き3タブ版が対象です。", vbInformation
+        Exit Function
     End If
     If InStr(1, engine.CodeModule.Lines(1, engine.CodeModule.CountOfLines), "ClipNormalizePairs", vbBinaryCompare) = 0 Then
         MsgBox "対象の版を確認してください。", vbInformation
-        Exit Sub
+        Exit Function
     End If
-    BuildTransferControls page.Designer
+    If tabControl.Tabs.Count = 2 Then BuildTransferControls page.Designer
+    BuildMoveControls page.Designer
+    page.Properties("Height").Value = 567
     ReplaceCode engine.CodeModule, EngineSource()
     ReplaceCode page.CodeModule, FormSource()
     ThisWorkbook.Save
-    Application.Run "'" & Replace(ThisWorkbook.Name, "'", "''") & "'!OpenClipboardBox"
-    Exit Sub
+    ApplyClipboardUpgrade = True
+    Exit Function
 Failed:
     errorText = Err.Description
     MsgBox "更新できませんでした。保存せず閉じてください：" & errorText, vbExclamation
-End Sub
+End Function
 
 Private Function FindComponent(ByVal project As Object, ByVal entry As String) As Object
     On Error Resume Next
@@ -182,6 +190,22 @@ Private Sub BuildTransferControls(ByVal designer As Object)
     c.Visible = False
 End Sub
 
+Private Sub BuildMoveControls(ByVal designer As Object)
+    Dim entry As Object, c As Object
+    On Error Resume Next
+    Set entry = designer.Controls("lblMove")
+    On Error GoTo 0
+    If Not entry Is Nothing Then Exit Sub
+    For Each c In designer.Controls
+        c.Top = c.Top + 32
+    Next c
+    Set c = MakeControl(designer, "Label", "lblMove", "ここをドラッグして移動", Array(12, 7, 570, 27))
+    c.BackColor = RGB(219, 235, 224)
+    c.ForeColor = RGB(18, 65, 48)
+    c.Font.Bold = True
+    c.TextAlign = 2
+    Set c = MakeControl(designer, "CommandButton", "btnAlign", "重ね直す", Array(590, 7, 137, 27))
+End Sub
 Private Function MakeControl(ByVal designer As Object, ByVal kind As String, ByVal entry As String, ByVal label As String, ByVal bounds As Variant) As Object
     Dim c As Object
     Set c = designer.Controls.Add("Forms." & kind & ".1", entry, True)
@@ -203,6 +227,14 @@ End Function
 Private Function FormSource() As String
     Dim s As String
     s = s & "Option Explicit" & vbCrLf
+    s = s & "Private WithEvents mApp As Excel.Application" & vbCrLf
+    s = s & "Private mPendingBook As Excel.Workbook" & vbCrLf
+    s = s & "Private mForceNew As Boolean" & vbCrLf
+    s = s & "Private mAdjusting As Boolean" & vbCrLf
+    s = s & "Private mDrag As Boolean" & vbCrLf
+    s = s & "Private mStartX As Single" & vbCrLf
+    s = s & "Private mStartY As Single" & vbCrLf
+    s = s & "Private mOldBounds As Variant" & vbCrLf
     s = s & "Private Const PRESET_COUNT As Long = 8" & vbCrLf
     s = s & "Private mTransferMode As Boolean" & vbCrLf
     s = s & "Private mTransfers As Collection" & vbCrLf
@@ -220,6 +252,7 @@ Private Function FormSource() As String
     s = s & "" & vbCrLf
     s = s & "Private Sub UserForm_Initialize()" & vbCrLf
     s = s & "    Dim p As Object" & vbCrLf
+    s = s & "    InitializeMove" & vbCrLf
     s = s & "    mIsPaired = True" & vbCrLf
     s = s & "    lblMode.Caption = ""定型取込：項目名と値""" & vbCrLf
     s = s & "    On Error Resume Next" & vbCrLf
@@ -621,7 +654,7 @@ Private Function FormSource() As String
     s = s & "        mPresetKeys(i) = keys(i)" & vbCrLf
     s = s & "        mPresetChanged(i) = False" & vbCrLf
     s = s & "    Next i" & vbCrLf
-    s = s & "    ThisWorkbook.Save" & vbCrLf
+    s = s & "    SaveBoxSettings" & vbCrLf
     s = s & "    ShowHint ""定型ボタンの設定を保存しました。""" & vbCrLf
     s = s & "    Exit Sub" & vbCrLf
     s = s & "Failed:" & vbCrLf
@@ -635,7 +668,7 @@ Private Function FormSource() As String
     s = s & "        ClipWriteSetting ""ClipboardBoxPreset"" & i, ""D:""" & vbCrLf
     s = s & "        mPresetKeys(i) = """"" & vbCrLf
     s = s & "    Next i" & vbCrLf
-    s = s & "    ThisWorkbook.Save" & vbCrLf
+    s = s & "    SaveBoxSettings" & vbCrLf
     s = s & "    If Not mRows Is Nothing Then FillPresets" & vbCrLf
     s = s & "    ShowHint ""定型ボタンを初期設定に戻しました。""" & vbCrLf
     s = s & "    Exit Sub" & vbCrLf
@@ -727,7 +760,7 @@ Private Function FormSource() As String
     s = s & "    On Error GoTo Failed" & vbCrLf
     s = s & "    ThisWorkbook.CustomDocumentProperties.Add ""ClipboardBoxGroup"", False, 4, key" & vbCrLf
     s = s & "    mGroup = key" & vbCrLf
-    s = s & "    ThisWorkbook.Save" & vbCrLf
+    s = s & "    SaveBoxSettings" & vbCrLf
     s = s & "    ShowHint ""組合せを登録しました。次から「登録済み」でコピーできます。""" & vbCrLf
     s = s & "    Exit Sub" & vbCrLf
     s = s & "Failed:" & vbCrLf
@@ -877,7 +910,7 @@ Private Function FormSource() As String
     s = s & "    For i = lstTransfer.ListCount - 1 To 0 Step -1" & vbCrLf
     s = s & "        If lstTransfer.Selected(i) Then ClipDeleteTransfer i + 1" & vbCrLf
     s = s & "    Next i" & vbCrLf
-    s = s & "    ThisWorkbook.Save" & vbCrLf
+    s = s & "    SaveBoxSettings" & vbCrLf
     s = s & "    RefreshTransferList" & vbCrLf
     s = s & "    ShowHint ""転記設定を削除しました。""" & vbCrLf
     s = s & "    Exit Sub" & vbCrLf
@@ -917,12 +950,126 @@ Private Function FormSource() As String
     s = s & "Private Sub ShowHint(ByVal message As String)" & vbCrLf
     s = s & "    lblStatus.Caption = message" & vbCrLf
     s = s & "End Sub" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Private Sub InitializeMove()" & vbCrLf
+    s = s & "    Dim w As Excel.Window" & vbCrLf
+    s = s & "    Set mApp = Application" & vbCrLf
+    s = s & "    Set w = ThisWorkbook.Windows(1)" & vbCrLf
+    s = s & "    mOldBounds = Array(w.WindowState, w.Left, w.Top, w.Width, w.Height)" & vbCrLf
+    s = s & "    Me.StartUpPosition = 0" & vbCrLf
+    s = s & "    Me.Left = 80" & vbCrLf
+    s = s & "    Me.Top = 70" & vbCrLf
+    s = s & "End Sub" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Public Sub ArrangePair()" & vbCrLf
+    s = s & "    Dim w As Excel.Window" & vbCrLf
+    s = s & "    Set w = ThisWorkbook.Windows(1)" & vbCrLf
+    s = s & "    w.WindowState = xlNormal" & vbCrLf
+    s = s & "    w.Width = Me.Width - 12" & vbCrLf
+    s = s & "    w.Height = Me.Height - 12" & vbCrLf
+    s = s & "    w.Left = Me.Left + 6" & vbCrLf
+    s = s & "    w.Top = Me.Top + 6" & vbCrLf
+    s = s & "End Sub" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Private Sub lblMove_MouseDown(ByVal Button As Integer, ByVal Shift As Integer, ByVal X As Single, ByVal Y As Single)" & vbCrLf
+    s = s & "    If Button <> 1 Then Exit Sub" & vbCrLf
+    s = s & "    mDrag = True" & vbCrLf
+    s = s & "    mStartX = X" & vbCrLf
+    s = s & "    mStartY = Y" & vbCrLf
+    s = s & "End Sub" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Private Sub lblMove_MouseMove(ByVal Button As Integer, ByVal Shift As Integer, ByVal X As Single, ByVal Y As Single)" & vbCrLf
+    s = s & "    If Not mDrag Or (Button And 1) = 0 Then Exit Sub" & vbCrLf
+    s = s & "    MovePair X - mStartX, Y - mStartY" & vbCrLf
+    s = s & "End Sub" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Private Sub MovePair(ByVal dx As Single, ByVal dy As Single)" & vbCrLf
+    s = s & "    If Abs(dx) < 0.5 And Abs(dy) < 0.5 Then Exit Sub" & vbCrLf
+    s = s & "    Me.Move Me.Left + dx, Me.Top + dy" & vbCrLf
+    s = s & "    ArrangePair" & vbCrLf
+    s = s & "End Sub" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Private Sub lblMove_MouseUp(ByVal Button As Integer, ByVal Shift As Integer, ByVal X As Single, ByVal Y As Single)" & vbCrLf
+    s = s & "    mDrag = False" & vbCrLf
+    s = s & "End Sub" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Private Sub btnAlign_Click()" & vbCrLf
+    s = s & "    ArrangePair" & vbCrLf
+    s = s & "End Sub" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Public Sub RestoreBoxWindow()" & vbCrLf
+    s = s & "    Dim w As Excel.Window" & vbCrLf
+    s = s & "    If IsEmpty(mOldBounds) Then Exit Sub" & vbCrLf
+    s = s & "    On Error Resume Next" & vbCrLf
+    s = s & "    Set w = ThisWorkbook.Windows(1)" & vbCrLf
+    s = s & "    w.WindowState = xlNormal" & vbCrLf
+    s = s & "    w.Width = mOldBounds(3)" & vbCrLf
+    s = s & "    w.Height = mOldBounds(4)" & vbCrLf
+    s = s & "    w.Left = mOldBounds(1)" & vbCrLf
+    s = s & "    w.Top = mOldBounds(2)" & vbCrLf
+    s = s & "    w.WindowState = mOldBounds(0)" & vbCrLf
+    s = s & "    On Error GoTo 0" & vbCrLf
+    s = s & "End Sub" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Private Sub mApp_NewWorkbook(ByVal Wb As Workbook)" & vbCrLf
+    s = s & "    PrepareBook Wb, True" & vbCrLf
+    s = s & "End Sub" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Private Sub mApp_WorkbookOpen(ByVal Wb As Workbook)" & vbCrLf
+    s = s & "    PrepareBook Wb, False" & vbCrLf
+    s = s & "End Sub" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Private Sub mApp_WindowActivate(ByVal Wb As Workbook, ByVal Wn As Window)" & vbCrLf
+    s = s & "    If mPendingBook Is Nothing Then Exit Sub" & vbCrLf
+    s = s & "    If Wb Is mPendingBook Then RestoreNewWindow Wn, mForceNew" & vbCrLf
+    s = s & "End Sub" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Private Sub PrepareBook(ByVal Wb As Workbook, ByVal isNew As Boolean)" & vbCrLf
+    s = s & "    If Wb Is ThisWorkbook Then Exit Sub" & vbCrLf
+    s = s & "    Set mPendingBook = Wb" & vbCrLf
+    s = s & "    mForceNew = isNew" & vbCrLf
+    s = s & "    If Wb.Windows.Count > 0 Then RestoreNewWindow Wb.Windows(1), isNew" & vbCrLf
+    s = s & "End Sub" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Private Sub RestoreNewWindow(ByVal w As Excel.Window, ByVal isNew As Boolean)" & vbCrLf
+    s = s & "    Dim ownWindow As Excel.Window, inheritsSize As Boolean" & vbCrLf
+    s = s & "    If mAdjusting Or IsEmpty(mOldBounds) Then Exit Sub" & vbCrLf
+    s = s & "    If Not w.Visible Then Exit Sub" & vbCrLf
+    s = s & "    Set ownWindow = ThisWorkbook.Windows(1)" & vbCrLf
+    s = s & "    inheritsSize = Abs(w.Width - ownWindow.Width) < 8 And Abs(w.Height - ownWindow.Height) < 8" & vbCrLf
+    s = s & "    mAdjusting = True" & vbCrLf
+    s = s & "    On Error GoTo CleanUp" & vbCrLf
+    s = s & "    If isNew Or inheritsSize Then" & vbCrLf
+    s = s & "        If mOldBounds(0) = xlMaximized Then" & vbCrLf
+    s = s & "            w.WindowState = xlMaximized" & vbCrLf
+    s = s & "        Else" & vbCrLf
+    s = s & "            w.WindowState = xlNormal" & vbCrLf
+    s = s & "            w.Width = mOldBounds(3)" & vbCrLf
+    s = s & "            w.Height = mOldBounds(4)" & vbCrLf
+    s = s & "            w.Left = mOldBounds(1)" & vbCrLf
+    s = s & "            w.Top = mOldBounds(2)" & vbCrLf
+    s = s & "        End If" & vbCrLf
+    s = s & "    End If" & vbCrLf
+    s = s & "CleanUp:" & vbCrLf
+    s = s & "    Set mPendingBook = Nothing" & vbCrLf
+    s = s & "    mAdjusting = False" & vbCrLf
+    s = s & "End Sub" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Private Sub UserForm_QueryClose(Cancel As Integer, CloseMode As Integer)" & vbCrLf
+    s = s & "    RestoreBoxWindow" & vbCrLf
+    s = s & "    If CloseMode <> vbFormControlMenu Then Exit Sub" & vbCrLf
+    s = s & "    Cancel = True" & vbCrLf
+    s = s & "    Me.Hide" & vbCrLf
+    s = s & "    CloseClipboardBox" & vbCrLf
+    s = s & "End Sub" & vbCrLf
     FormSource = s
 End Function
 
 Private Function EngineSource() As String
     Dim s As String
     s = s & "Option Explicit" & vbCrLf
+    s = s & "Private mClosingBox As Boolean" & vbCrLf
     s = s & "" & vbCrLf
     s = s & "Public Function ClipParseTable(ByVal inputText As String, Optional ByVal keepBlankRows As Boolean = False) As Collection" & vbCrLf
     s = s & "    Dim rows As New Collection, fields As New Collection" & vbCrLf
@@ -1135,7 +1282,7 @@ Private Function EngineSource() As String
     s = s & "    ws.Cells(i, 2).Value2 = wb.FullName" & vbCrLf
     s = s & "    ws.Cells(i, 3).Value2 = target.Worksheet.Name" & vbCrLf
     s = s & "    ws.Cells(i, 4).Value2 = target.Address" & vbCrLf
-    s = s & "    ThisWorkbook.Save" & vbCrLf
+    s = s & "    SaveBoxSettings" & vbCrLf
     s = s & "End Sub" & vbCrLf
     s = s & "" & vbCrLf
     s = s & "Public Sub ClipDeleteTransfer(ByVal position As Long)" & vbCrLf
@@ -1193,6 +1340,43 @@ Private Function EngineSource() As String
     s = s & "" & vbCrLf
     s = s & "Public Sub OpenClipboardBox()" & vbCrLf
     s = s & "    ClipboardBoxForm.Show vbModeless" & vbCrLf
+    s = s & "    ClipboardBoxForm.ArrangePair" & vbCrLf
+    s = s & "End Sub" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Public Sub SaveBoxSettings()" & vbCrLf
+    s = s & "    Dim oldUpdating As Boolean, errorNumber As Long, errorText As String" & vbCrLf
+    s = s & "    oldUpdating = Application.ScreenUpdating" & vbCrLf
+    s = s & "    On Error GoTo Failed" & vbCrLf
+    s = s & "    Application.ScreenUpdating = False" & vbCrLf
+    s = s & "    If ClipboardBoxForm.Visible Then ClipboardBoxForm.RestoreBoxWindow" & vbCrLf
+    s = s & "    ThisWorkbook.Save" & vbCrLf
+    s = s & "    If ClipboardBoxForm.Visible Then ClipboardBoxForm.ArrangePair" & vbCrLf
+    s = s & "    ThisWorkbook.Saved = True" & vbCrLf
+    s = s & "    Application.ScreenUpdating = oldUpdating" & vbCrLf
+    s = s & "    Exit Sub" & vbCrLf
+    s = s & "Failed:" & vbCrLf
+    s = s & "    errorNumber = Err.Number" & vbCrLf
+    s = s & "    errorText = Err.Description" & vbCrLf
+    s = s & "    Application.ScreenUpdating = oldUpdating" & vbCrLf
+    s = s & "    Err.Raise errorNumber, , errorText" & vbCrLf
+    s = s & "End Sub" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Public Sub CloseClipboardBox()" & vbCrLf
+    s = s & "    Dim errorText As String" & vbCrLf
+    s = s & "    If mClosingBox Then Exit Sub" & vbCrLf
+    s = s & "    mClosingBox = True" & vbCrLf
+    s = s & "    On Error GoTo Failed" & vbCrLf
+    s = s & "    If Not ThisWorkbook.ReadOnly Then ThisWorkbook.Save" & vbCrLf
+    s = s & "    If Application.Workbooks.Count = 1 Then" & vbCrLf
+    s = s & "        Application.Quit" & vbCrLf
+    s = s & "    Else" & vbCrLf
+    s = s & "        ThisWorkbook.Close SaveChanges:=False" & vbCrLf
+    s = s & "    End If" & vbCrLf
+    s = s & "    Exit Sub" & vbCrLf
+    s = s & "Failed:" & vbCrLf
+    s = s & "    errorText = Err.Description" & vbCrLf
+    s = s & "    mClosingBox = False" & vbCrLf
+    s = s & "    MsgBox ""本体を閉じられませんでした："" & errorText, vbExclamation" & vbCrLf
     s = s & "End Sub" & vbCrLf
     EngineSource = s
 End Function
