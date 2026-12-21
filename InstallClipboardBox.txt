@@ -24,8 +24,8 @@ Public Sub InstallClipboardBox()
     Set page = project.VBComponents.Add(3)
     page.Name = "ClipboardBoxForm"
     page.Properties("Caption").Value = "クリップボードボックス"
-    page.Properties("Width").Value = 680
-    page.Properties("Height").Value = 455
+    page.Properties("Width").Value = 754
+    page.Properties("Height").Value = 535
     page.Properties("BackColor").Value = RGB(247, 250, 248)
     BuildBoxControls page.Designer
     ReplaceCode page.CodeModule, FormSource()
@@ -61,47 +61,54 @@ Private Sub ReplaceCode(ByVal moduleCode As Object, ByVal source As String)
 End Sub
 
 Private Sub BuildBoxControls(ByVal designer As Object)
-    Dim c As Object, slot As Long, top As Long
-    Set c = MakeControl(designer, "CommandButton", "btnImportPair", "定型取込（項目・値）", Array(12, 10, 149, 25))
-    Set c = MakeControl(designer, "CommandButton", "btnImportFree", "自由取込（全セル）", Array(167, 10, 149, 25))
-    Set c = MakeControl(designer, "CommandButton", "btnClear", "消去", Array(322, 10, 52, 25))
-    Set c = MakeControl(designer, "CommandButton", "btnSample", "サンプル", Array(380, 10, 76, 25))
-    Set c = MakeControl(designer, "Label", "lblMode", "", Array(462, 14, 185, 18))
+    Dim c As Object, slot As Long, top As Long, left As Long
+    Set c = MakeControl(designer, "TabStrip", "tabsMode", "", Array(12, 9, 715, 26))
+    c.Tabs.Clear
+    c.Tabs.Add "tabPair", "定型取込"
+    c.Tabs.Add "tabFree", "自由取込"
+    c.Value = 0
+    Set c = MakeControl(designer, "CommandButton", "btnImportPair", "定型取込", Array(12, 40, 149, 25))
+    Set c = MakeControl(designer, "CommandButton", "btnImportFree", "自由取込", Array(12, 40, 149, 25))
+    c.Visible = False
+    Set c = MakeControl(designer, "CommandButton", "btnClear", "消去", Array(167, 40, 64, 25))
+    Set c = MakeControl(designer, "CommandButton", "btnSample", "サンプル", Array(237, 40, 100, 25))
+    Set c = MakeControl(designer, "Label", "lblMode", "", Array(349, 44, 378, 18))
     c.Font.Size = 9
-    Set c = MakeControl(designer, "TextBox", "txtInput", "", Array(12, 43, 635, 66))
+    Set c = MakeControl(designer, "TextBox", "txtInput", "", Array(12, 72, 715, 66))
     c.MultiLine = True
     c.WordWrap = False
     c.ScrollBars = 3
     c.MaxLength = 0
-    Set c = MakeControl(designer, "Label", "lblRecord", "取込結果", Array(12, 119, 90, 18))
-    Set c = MakeControl(designer, "ComboBox", "cboRecord", "", Array(104, 116, 543, 23))
+    Set c = MakeControl(designer, "Label", "lblRecord", "取込結果", Array(12, 149, 90, 18))
+    Set c = MakeControl(designer, "ComboBox", "cboRecord", "", Array(104, 146, 623, 23))
     c.Style = 2
     c.Enabled = False
-    Set c = MakeControl(designer, "Label", "lblPresetTitle", "定型コピー（よく使うボタン）", Array(12, 151, 192, 18))
+    Set c = MakeControl(designer, "Label", "lblPresetTitle", "定型コピー（8ボタン）", Array(12, 181, 256, 18))
     c.Font.Bold = True
-    Set c = MakeControl(designer, "Label", "lblPresetHelp", "項目を選ぶとボタンが変わります", Array(12, 171, 192, 18))
+    Set c = MakeControl(designer, "Label", "lblPresetHelp", "項目を選択して下のボタンでコピー", Array(12, 201, 256, 18))
     c.Font.Size = 9
-    For slot = 1 To 3
-        top = 192 + (slot - 1) * 57
-        Set c = MakeControl(designer, "ComboBox", "cboPreset" & slot, "", Array(12, top, 190, 22))
+    For slot = 1 To 8
+        top = 225 + ((slot - 1) \ 2) * 53
+        left = 12 + ((slot - 1) Mod 2) * 131
+        Set c = MakeControl(designer, "ComboBox", "cboPreset" & slot, "", Array(left, top, 125, 21))
         c.Style = 2
-        Set c = MakeControl(designer, "CommandButton", "btnPreset" & slot, "未設定", Array(12, top + 24, 190, 28))
+        Set c = MakeControl(designer, "CommandButton", "btnPreset" & slot, "未設定", Array(left, top + 23, 125, 26))
     Next slot
-    Set c = MakeControl(designer, "CommandButton", "btnPresetSave", "定型を保存", Array(12, 369, 112, 24))
-    Set c = MakeControl(designer, "CommandButton", "btnPresetReset", "初期設定", Array(128, 369, 74, 24))
-    Set c = MakeControl(designer, "Label", "lblDivider", "", Array(210, 147, 1, 248))
+    Set c = MakeControl(designer, "CommandButton", "btnPresetSave", "定型を保存", Array(12, 443, 125, 24))
+    Set c = MakeControl(designer, "CommandButton", "btnPresetReset", "初期設定", Array(143, 443, 125, 24))
+    Set c = MakeControl(designer, "Label", "lblDivider", "", Array(274, 177, 1, 292))
     c.BackColor = RGB(158, 177, 164)
-    Set c = MakeControl(designer, "Label", "lblFields", "自由コピー（全項目）", Array(222, 151, 190, 20))
+    Set c = MakeControl(designer, "Label", "lblFields", "取込項目（クリックでコピー）", Array(282, 181, 250, 20))
     c.Font.Bold = True
-    Set c = MakeControl(designer, "CheckBox", "chkMulti", "複数選択する", Array(514, 151, 135, 20))
-    Set c = MakeControl(designer, "ListBox", "lstFields", "", Array(222, 178, 425, 181))
+    Set c = MakeControl(designer, "CheckBox", "chkMulti", "複数選択する", Array(592, 181, 135, 20))
+    Set c = MakeControl(designer, "ListBox", "lstFields", "", Array(282, 209, 445, 224))
     c.ColumnCount = 2
-    c.ColumnWidths = "125 pt;275 pt"
+    c.ColumnWidths = "135 pt;285 pt"
     c.IntegralHeight = False
-    Set c = MakeControl(designer, "CommandButton", "btnMulti", "まとめコピー", Array(222, 369, 140, 24))
-    Set c = MakeControl(designer, "CommandButton", "btnSaveGroup", "組合せ登録", Array(368, 369, 134, 24))
-    Set c = MakeControl(designer, "CommandButton", "btnGroup", "登録済み", Array(508, 369, 139, 24))
-    Set c = MakeControl(designer, "Label", "lblStatus", "", Array(12, 404, 635, 22))
+    Set c = MakeControl(designer, "CommandButton", "btnMulti", "まとめコピー", Array(282, 443, 145, 24))
+    Set c = MakeControl(designer, "CommandButton", "btnSaveGroup", "組合せ登録", Array(433, 443, 144, 24))
+    Set c = MakeControl(designer, "CommandButton", "btnGroup", "登録済み", Array(583, 443, 144, 24))
+    Set c = MakeControl(designer, "Label", "lblStatus", "", Array(12, 478, 715, 22))
 End Sub
 
 Private Function MakeControl(ByVal designer As Object, ByVal kind As String, ByVal entry As String, ByVal label As String, ByVal bounds As Variant) As Object
@@ -125,14 +132,17 @@ End Function
 Private Function FormSource() As String
     Dim s As String
     s = s & "Option Explicit" & vbCrLf
+    s = s & "Private Const PRESET_COUNT As Long = 8" & vbCrLf
+    s = s & "Private mPairText As String" & vbCrLf
+    s = s & "Private mFreeText As String" & vbCrLf
     s = s & "Private mRows As Collection" & vbCrLf
     s = s & "Private mHeadings As Variant" & vbCrLf
     s = s & "Private mWidth As Long" & vbCrLf
     s = s & "Private mBusy As Boolean" & vbCrLf
-    s = s & "Private mFixed(1 To 3) As Long" & vbCrLf
+    s = s & "Private mFixed(1 To PRESET_COUNT) As Long" & vbCrLf
     s = s & "Private mGroup As String" & vbCrLf
     s = s & "Private mIsPaired As Boolean" & vbCrLf
-    s = s & "Private mPresetKeys(1 To 3) As String" & vbCrLf
+    s = s & "Private mPresetKeys(1 To PRESET_COUNT) As String" & vbCrLf
     s = s & "" & vbCrLf
     s = s & "Private Sub UserForm_Initialize()" & vbCrLf
     s = s & "    Dim p As Object" & vbCrLf
@@ -143,19 +153,68 @@ Private Function FormSource() As String
     s = s & "    If Not p Is Nothing Then mGroup = CStr(p.Value)" & vbCrLf
     s = s & "    On Error GoTo 0" & vbCrLf
     s = s & "    LoadPresets" & vbCrLf
+    s = s & "    ApplyModeLayout" & vbCrLf
     s = s & "    ResetList" & vbCrLf
     s = s & "    ShowHint ""一覧をコピーして「取込」を押してください。""" & vbCrLf
     s = s & "End Sub" & vbCrLf
     s = s & "" & vbCrLf
+    s = s & "Private Sub tabsMode_Change()" & vbCrLf
+    s = s & "    If mBusy Then Exit Sub" & vbCrLf
+    s = s & "    If mIsPaired = (tabsMode.Value = 0) Then Exit Sub" & vbCrLf
+    s = s & "    If mIsPaired Then" & vbCrLf
+    s = s & "        mPairText = txtInput.Text" & vbCrLf
+    s = s & "    Else" & vbCrLf
+    s = s & "        mFreeText = txtInput.Text" & vbCrLf
+    s = s & "    End If" & vbCrLf
+    s = s & "    mIsPaired = (tabsMode.Value = 0)" & vbCrLf
+    s = s & "    ApplyModeLayout" & vbCrLf
+    s = s & "    mBusy = True" & vbCrLf
+    s = s & "    If mIsPaired Then" & vbCrLf
+    s = s & "        txtInput.Text = mPairText" & vbCrLf
+    s = s & "    Else" & vbCrLf
+    s = s & "        txtInput.Text = mFreeText" & vbCrLf
+    s = s & "    End If" & vbCrLf
+    s = s & "    mBusy = False" & vbCrLf
+    s = s & "    ReadInput" & vbCrLf
+    s = s & "End Sub" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Private Sub ApplyModeLayout()" & vbCrLf
+    s = s & "    Dim i As Long" & vbCrLf
+    s = s & "    btnImportPair.Visible = mIsPaired" & vbCrLf
+    s = s & "    btnImportFree.Visible = Not mIsPaired" & vbCrLf
+    s = s & "    lblPresetTitle.Visible = mIsPaired" & vbCrLf
+    s = s & "    lblPresetHelp.Visible = mIsPaired" & vbCrLf
+    s = s & "    lblDivider.Visible = mIsPaired" & vbCrLf
+    s = s & "    btnPresetSave.Visible = mIsPaired" & vbCrLf
+    s = s & "    btnPresetReset.Visible = mIsPaired" & vbCrLf
+    s = s & "    btnSaveGroup.Visible = mIsPaired" & vbCrLf
+    s = s & "    btnGroup.Visible = mIsPaired" & vbCrLf
+    s = s & "    For i = 1 To PRESET_COUNT" & vbCrLf
+    s = s & "        PresetCombo(i).Visible = mIsPaired" & vbCrLf
+    s = s & "        PresetButton(i).Visible = mIsPaired" & vbCrLf
+    s = s & "    Next i" & vbCrLf
+    s = s & "    If mIsPaired Then" & vbCrLf
+    s = s & "        lblMode.Caption = ""定型：縦1列／横4列""" & vbCrLf
+    s = s & "        lblFields.Left = 282" & vbCrLf
+    s = s & "        lstFields.Left = 282" & vbCrLf
+    s = s & "        lstFields.Width = 445" & vbCrLf
+    s = s & "        lstFields.ColumnWidths = ""135 pt;285 pt""" & vbCrLf
+    s = s & "        btnMulti.Left = 282" & vbCrLf
+    s = s & "    Else" & vbCrLf
+    s = s & "        lblMode.Caption = ""自由：すべてのセル""" & vbCrLf
+    s = s & "        lblFields.Left = 12" & vbCrLf
+    s = s & "        lstFields.Left = 12" & vbCrLf
+    s = s & "        lstFields.Width = 715" & vbCrLf
+    s = s & "        lstFields.ColumnWidths = ""135 pt;555 pt""" & vbCrLf
+    s = s & "        btnMulti.Left = 12" & vbCrLf
+    s = s & "    End If" & vbCrLf
+    s = s & "End Sub" & vbCrLf
+    s = s & "" & vbCrLf
     s = s & "Private Sub btnImportPair_Click()" & vbCrLf
-    s = s & "    mIsPaired = True" & vbCrLf
-    s = s & "    lblMode.Caption = ""定型取込：項目名と値""" & vbCrLf
     s = s & "    ImportClipboard" & vbCrLf
     s = s & "End Sub" & vbCrLf
     s = s & "" & vbCrLf
     s = s & "Private Sub btnImportFree_Click()" & vbCrLf
-    s = s & "    mIsPaired = False" & vbCrLf
-    s = s & "    lblMode.Caption = ""自由取込：すべてのセル""" & vbCrLf
     s = s & "    ImportClipboard" & vbCrLf
     s = s & "End Sub" & vbCrLf
     s = s & "" & vbCrLf
@@ -210,12 +269,12 @@ Private Function FormSource() As String
     s = s & "    Set mRows = Nothing" & vbCrLf
     s = s & "    mHeadings = Empty" & vbCrLf
     s = s & "    mWidth = 0" & vbCrLf
-    s = s & "    For i = 1 To 3" & vbCrLf
+    s = s & "    For i = 1 To PRESET_COUNT" & vbCrLf
     s = s & "        mFixed(i) = 0" & vbCrLf
     s = s & "    Next i" & vbCrLf
     s = s & "    cboRecord.Clear" & vbCrLf
     s = s & "    lstFields.Clear" & vbCrLf
-    s = s & "    For i = 1 To 3" & vbCrLf
+    s = s & "    For i = 1 To PRESET_COUNT" & vbCrLf
     s = s & "        PresetCombo(i).Clear" & vbCrLf
     s = s & "        PresetButton(i).Caption = ""未設定""" & vbCrLf
     s = s & "        PresetButton(i).Enabled = False" & vbCrLf
@@ -228,8 +287,11 @@ Private Function FormSource() As String
     s = s & "    Dim values() As String, i As Long, errorText As String" & vbCrLf
     s = s & "    On Error GoTo Failed" & vbCrLf
     s = s & "    ResetList" & vbCrLf
-    s = s & "    If Len(txtInput.Text) = 0 Then Exit Sub" & vbCrLf
-    s = s & "    Set parsed = ClipParseTable(txtInput.Text)" & vbCrLf
+    s = s & "    If Len(txtInput.Text) = 0 Then" & vbCrLf
+    s = s & "        ShowHint ""一覧をコピーして「取込」を押してください。""" & vbCrLf
+    s = s & "        Exit Sub" & vbCrLf
+    s = s & "    End If" & vbCrLf
+    s = s & "    Set parsed = ClipParseTable(txtInput.Text, mIsPaired)" & vbCrLf
     s = s & "    If mIsPaired Then" & vbCrLf
     s = s & "        Set items = ClipNormalizePairs(parsed)" & vbCrLf
     s = s & "    Else" & vbCrLf
@@ -249,7 +311,7 @@ Private Function FormSource() As String
     s = s & "    Next entry" & vbCrLf
     s = s & "    Set mRows = New Collection" & vbCrLf
     s = s & "    mRows.Add values" & vbCrLf
-    s = s & "    FillPresets" & vbCrLf
+    s = s & "    If mIsPaired Then FillPresets" & vbCrLf
     s = s & "    mBusy = True" & vbCrLf
     s = s & "    cboRecord.AddItem ""取込結果："" & mWidth & ""項目""" & vbCrLf
     s = s & "    cboRecord.ListIndex = 0" & vbCrLf
@@ -305,6 +367,21 @@ Private Function FormSource() As String
     s = s & "Private Sub btnPreset3_Click()" & vbCrLf
     s = s & "    CopyFixed 3" & vbCrLf
     s = s & "End Sub" & vbCrLf
+    s = s & "Private Sub btnPreset4_Click()" & vbCrLf
+    s = s & "    CopyFixed 4" & vbCrLf
+    s = s & "End Sub" & vbCrLf
+    s = s & "Private Sub btnPreset5_Click()" & vbCrLf
+    s = s & "    CopyFixed 5" & vbCrLf
+    s = s & "End Sub" & vbCrLf
+    s = s & "Private Sub btnPreset6_Click()" & vbCrLf
+    s = s & "    CopyFixed 6" & vbCrLf
+    s = s & "End Sub" & vbCrLf
+    s = s & "Private Sub btnPreset7_Click()" & vbCrLf
+    s = s & "    CopyFixed 7" & vbCrLf
+    s = s & "End Sub" & vbCrLf
+    s = s & "Private Sub btnPreset8_Click()" & vbCrLf
+    s = s & "    CopyFixed 8" & vbCrLf
+    s = s & "End Sub" & vbCrLf
     s = s & "" & vbCrLf
     s = s & "" & vbCrLf
     s = s & "' 定型コピーの画面制御。本体のコピー処理は CopyFixed / CopyText を使用。" & vbCrLf
@@ -327,7 +404,7 @@ Private Function FormSource() As String
     s = s & "" & vbCrLf
     s = s & "Private Sub LoadPresets()" & vbCrLf
     s = s & "    Dim i As Long" & vbCrLf
-    s = s & "    For i = 1 To 3" & vbCrLf
+    s = s & "    For i = 1 To PRESET_COUNT" & vbCrLf
     s = s & "        mPresetKeys(i) = ClipReadSetting(""ClipboardBoxPreset"" & i)" & vbCrLf
     s = s & "    Next i" & vbCrLf
     s = s & "End Sub" & vbCrLf
@@ -336,7 +413,7 @@ Private Function FormSource() As String
     s = s & "    Dim slot As Long, col As Long, key As String" & vbCrLf
     s = s & "    Dim cbo As MSForms.ComboBox" & vbCrLf
     s = s & "    mBusy = True" & vbCrLf
-    s = s & "    For slot = 1 To 3" & vbCrLf
+    s = s & "    For slot = 1 To PRESET_COUNT" & vbCrLf
     s = s & "        Set cbo = PresetCombo(slot)" & vbCrLf
     s = s & "        cbo.Clear" & vbCrLf
     s = s & "        cbo.AddItem ""未設定""" & vbCrLf
@@ -389,15 +466,30 @@ Private Function FormSource() As String
     s = s & "Private Sub cboPreset3_Change()" & vbCrLf
     s = s & "    ChangePreset 3" & vbCrLf
     s = s & "End Sub" & vbCrLf
+    s = s & "Private Sub cboPreset4_Change()" & vbCrLf
+    s = s & "    ChangePreset 4" & vbCrLf
+    s = s & "End Sub" & vbCrLf
+    s = s & "Private Sub cboPreset5_Change()" & vbCrLf
+    s = s & "    ChangePreset 5" & vbCrLf
+    s = s & "End Sub" & vbCrLf
+    s = s & "Private Sub cboPreset6_Change()" & vbCrLf
+    s = s & "    ChangePreset 6" & vbCrLf
+    s = s & "End Sub" & vbCrLf
+    s = s & "Private Sub cboPreset7_Change()" & vbCrLf
+    s = s & "    ChangePreset 7" & vbCrLf
+    s = s & "End Sub" & vbCrLf
+    s = s & "Private Sub cboPreset8_Change()" & vbCrLf
+    s = s & "    ChangePreset 8" & vbCrLf
+    s = s & "End Sub" & vbCrLf
     s = s & "" & vbCrLf
     s = s & "Private Sub btnPresetSave_Click()" & vbCrLf
-    s = s & "    Dim i As Long, col As Long, key As String, keys(1 To 3) As String" & vbCrLf
+    s = s & "    Dim i As Long, col As Long, key As String, keys(1 To PRESET_COUNT) As String" & vbCrLf
     s = s & "    If mRows Is Nothing Then Exit Sub" & vbCrLf
     s = s & "    If Not mIsPaired Then" & vbCrLf
     s = s & "        ShowHint ""自由取込の場合は今回だけ定型を変更できます。""" & vbCrLf
     s = s & "        Exit Sub" & vbCrLf
     s = s & "    End If" & vbCrLf
-    s = s & "    For i = 1 To 3" & vbCrLf
+    s = s & "    For i = 1 To PRESET_COUNT" & vbCrLf
     s = s & "        col = mFixed(i)" & vbCrLf
     s = s & "        keys(i) = ""N:""" & vbCrLf
     s = s & "        If col > 0 Then" & vbCrLf
@@ -410,7 +502,7 @@ Private Function FormSource() As String
     s = s & "        End If" & vbCrLf
     s = s & "    Next i" & vbCrLf
     s = s & "    On Error GoTo Failed" & vbCrLf
-    s = s & "    For i = 1 To 3" & vbCrLf
+    s = s & "    For i = 1 To PRESET_COUNT" & vbCrLf
     s = s & "        ClipWriteSetting ""ClipboardBoxPreset"" & i, keys(i)" & vbCrLf
     s = s & "        mPresetKeys(i) = keys(i)" & vbCrLf
     s = s & "    Next i" & vbCrLf
@@ -424,7 +516,7 @@ Private Function FormSource() As String
     s = s & "Private Sub btnPresetReset_Click()" & vbCrLf
     s = s & "    Dim i As Long" & vbCrLf
     s = s & "    On Error GoTo Failed" & vbCrLf
-    s = s & "    For i = 1 To 3" & vbCrLf
+    s = s & "    For i = 1 To PRESET_COUNT" & vbCrLf
     s = s & "        ClipWriteSetting ""ClipboardBoxPreset"" & i, ""D:""" & vbCrLf
     s = s & "        mPresetKeys(i) = """"" & vbCrLf
     s = s & "    Next i" & vbCrLf
@@ -577,7 +669,7 @@ Private Function EngineSource() As String
     Dim s As String
     s = s & "Option Explicit" & vbCrLf
     s = s & "" & vbCrLf
-    s = s & "Public Function ClipParseTable(ByVal inputText As String) As Collection" & vbCrLf
+    s = s & "Public Function ClipParseTable(ByVal inputText As String, Optional ByVal keepBlankRows As Boolean = False) As Collection" & vbCrLf
     s = s & "    Dim rows As New Collection, fields As New Collection" & vbCrLf
     s = s & "    Dim i As Long, j As Long, value As String, ch As String" & vbCrLf
     s = s & "    Dim rowHasValue As Boolean, needEnd As Boolean" & vbCrLf
@@ -601,7 +693,7 @@ Private Function EngineSource() As String
     s = s & "                value = """"" & vbCrLf
     s = s & "                needEnd = True" & vbCrLf
     s = s & "            Case vbLf, vbCr" & vbCrLf
-    s = s & "                ClipFinishRow rows, fields, value, rowHasValue" & vbCrLf
+    s = s & "                ClipFinishRow rows, fields, value, rowHasValue, keepBlankRows" & vbCrLf
     s = s & "                rowHasValue = False" & vbCrLf
     s = s & "                value = """"" & vbCrLf
     s = s & "                needEnd = False" & vbCrLf
@@ -613,7 +705,7 @@ Private Function EngineSource() As String
     s = s & "        i = i + 1" & vbCrLf
     s = s & "NextChar:" & vbCrLf
     s = s & "    Loop" & vbCrLf
-    s = s & "    If needEnd Or Len(value) > 0 Or fields.Count > 0 Then ClipFinishRow rows, fields, value, rowHasValue" & vbCrLf
+    s = s & "    If needEnd Or Len(value) > 0 Or fields.Count > 0 Then ClipFinishRow rows, fields, value, rowHasValue, keepBlankRows" & vbCrLf
     s = s & "    Set ClipParseTable = rows" & vbCrLf
     s = s & "End Function" & vbCrLf
     s = s & "" & vbCrLf
@@ -633,10 +725,10 @@ Private Function EngineSource() As String
     s = s & "    Loop" & vbCrLf
     s = s & "End Function" & vbCrLf
     s = s & "" & vbCrLf
-    s = s & "Private Sub ClipFinishRow(ByVal rows As Collection, ByRef fields As Collection, ByVal value As String, ByVal rowHasValue As Boolean)" & vbCrLf
+    s = s & "Private Sub ClipFinishRow(ByVal rows As Collection, ByRef fields As Collection, ByVal value As String, ByVal rowHasValue As Boolean, ByVal keepBlankRows As Boolean)" & vbCrLf
     s = s & "    Dim data() As String, c As Long" & vbCrLf
     s = s & "    fields.Add value" & vbCrLf
-    s = s & "    If rowHasValue Or Len(value) > 0 Or fields.Count > 1 Then" & vbCrLf
+    s = s & "    If keepBlankRows Or rowHasValue Or Len(value) > 0 Or fields.Count > 1 Then" & vbCrLf
     s = s & "        ReDim data(1 To fields.Count)" & vbCrLf
     s = s & "        For c = 1 To fields.Count" & vbCrLf
     s = s & "            data(c) = CStr(fields(c))" & vbCrLf
@@ -651,6 +743,10 @@ Private Function EngineSource() As String
     s = s & "Public Function ClipNormalizePairs(ByVal rows As Collection) As Collection" & vbCrLf
     s = s & "    Dim result As New Collection, data As Variant" & vbCrLf
     s = s & "    Dim row As Long, col As Long, label As String, value As String" & vbCrLf
+    s = s & "    If ClipIsSingleColumn(rows) Then" & vbCrLf
+    s = s & "        Set ClipNormalizePairs = ClipVerticalPairs(rows)" & vbCrLf
+    s = s & "        Exit Function" & vbCrLf
+    s = s & "    End If" & vbCrLf
     s = s & "    For Each data In rows" & vbCrLf
     s = s & "        row = row + 1" & vbCrLf
     s = s & "        For col = 1 To UBound(data) Step 2" & vbCrLf
@@ -663,6 +759,34 @@ Private Function EngineSource() As String
     s = s & "        Next col" & vbCrLf
     s = s & "    Next data" & vbCrLf
     s = s & "    Set ClipNormalizePairs = result" & vbCrLf
+    s = s & "End Function" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "' 縦一列なら奇数行を項目名、偶数行を値として扱う。空の値も位置を保持する。" & vbCrLf
+    s = s & "Private Function ClipIsSingleColumn(ByVal rows As Collection) As Boolean" & vbCrLf
+    s = s & "    Dim data As Variant" & vbCrLf
+    s = s & "    For Each data In rows" & vbCrLf
+    s = s & "        If UBound(data) <> 1 Then Exit Function" & vbCrLf
+    s = s & "    Next data" & vbCrLf
+    s = s & "    ClipIsSingleColumn = True" & vbCrLf
+    s = s & "End Function" & vbCrLf
+    s = s & "" & vbCrLf
+    s = s & "Private Function ClipVerticalPairs(ByVal rows As Collection) As Collection" & vbCrLf
+    s = s & "    Dim result As New Collection, i As Long, data As Variant" & vbCrLf
+    s = s & "    Dim label As String, value As String" & vbCrLf
+    s = s & "    For i = 1 To rows.Count Step 2" & vbCrLf
+    s = s & "        data = rows(i)" & vbCrLf
+    s = s & "        label = Trim$(ClipField(data, 1))" & vbCrLf
+    s = s & "        value = """"" & vbCrLf
+    s = s & "        If i < rows.Count Then" & vbCrLf
+    s = s & "            data = rows(i + 1)" & vbCrLf
+    s = s & "            value = ClipField(data, 1)" & vbCrLf
+    s = s & "        End If" & vbCrLf
+    s = s & "        If Len(label) > 0 Or Len(value) > 0 Then" & vbCrLf
+    s = s & "            If Len(label) = 0 Then label = i & ""行（項目名なし）""" & vbCrLf
+    s = s & "            result.Add Array(label, value)" & vbCrLf
+    s = s & "        End If" & vbCrLf
+    s = s & "    Next i" & vbCrLf
+    s = s & "    Set ClipVerticalPairs = result" & vbCrLf
     s = s & "End Function" & vbCrLf
     s = s & "" & vbCrLf
     s = s & "' 自由取込：内容や見出しの前提を設けず、コピー可能な全セルを行順で一覧化。" & vbCrLf
@@ -704,6 +828,7 @@ Private Function EngineSource() As String
     s = s & "        Case 1: ClipDefaultPreset = Array(""氏名"", ""名前"", ""氏名法人名"", ""氏名・法人名"")" & vbCrLf
     s = s & "        Case 2: ClipDefaultPreset = Array(""住所"", ""住所・所在地"", ""住所所在地"")" & vbCrLf
     s = s & "        Case 3: ClipDefaultPreset = Array(""共通番号"", ""共通番号-枝番"", ""共通番号－枝番"", ""共通番号枝番"", ""共通番号枝番号"")" & vbCrLf
+    s = s & "        Case Else: ClipDefaultPreset = Array()" & vbCrLf
     s = s & "    End Select" & vbCrLf
     s = s & "End Function" & vbCrLf
     s = s & "" & vbCrLf
