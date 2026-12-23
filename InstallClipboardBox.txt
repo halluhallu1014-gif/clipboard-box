@@ -1047,7 +1047,7 @@ Private Function FormTailSourcePart3() As String
     s = s & "        For i = 1 To mWidth" & vbCrLf
     s = s & "            If FindPreset(Array(CStr(mHeadings(i)))) = i Then" & vbCrLf
     s = s & "                AddTransferChoice CStr(mHeadings(i)), """"" & vbCrLf
-    s = s & "                If InStr(CStr(mHeadings(i)), ""住所"") > 0 Or InStr(CStr(mHeadings(i)), ""所在地"") > 0 Then" & vbCrLf
+    s = s & "                If InStr(CStr(mHeadings(i)), ""住所"") > 0 Or InStr(CStr(mHeadings(i)), ""所在地"") > 0 Or CStr(mHeadings(i)) = ""納税地等"" Then" & vbCrLf
     s = s & "                    AddTransferChoice CStr(mHeadings(i)), ""Address""" & vbCrLf
     s = s & "                    AddTransferChoice CStr(mHeadings(i)), ""Building""" & vbCrLf
     s = s & "                End If" & vbCrLf
